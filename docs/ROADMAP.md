@@ -38,12 +38,15 @@ results are written down ([VALIDATION.md](VALIDATION.md), [DECISIONS.md](DECISIO
    asked, and a direct **switch off the passkey** circuit, which waits for the next contract change
    so the vault is recompiled and redeployed once (today a recovery can replace the passkey with a
    wallet key, after the delay).
-7. **Sealed messages, disclosures and the seal register in live mode.** The demo seals a message for
-   one person or for everyone, and hands the key's pieces over by hand or through the seal register
-   ([D20, D21](DECISIONS.md)). The register's circuits compile with full keys, and it has not been
-   deployed to a network. Live mode needs the register deployed beside a live vault, the sealed text
-   and the pieces carried in the guardian and heir invitations, and storage outside the app for
-   texts larger than a short message, and for files.
+7. **Built: sealed messages and files in live mode, for one heir.** The owner adds a seal register
+   beside a live vault (deployed in stages and resumable, kept by a secret derived from the owner's
+   root, proved to be the owner's), and seals words or a file for an heir who made their own key.
+   A file's encrypted body goes to the ar.io test sandbox. The heir's sealed text or pointer and
+   each guardian's pieces travel as follow-ups sealed to their keys, like letters. After the
+   release a guardian's app hands its pieces over through the register by itself, and the heir's
+   app collects them, fetches and checks the body, and opens it. Tested on the in-memory chain.
+   Still to do: a run on a network; public disclosures and the canary in live mode; taking a
+   sealed message back; paid, lasting storage instead of the sandbox; owner proof by wallet key.
 
 ## Live mode: what it does not do yet
 
@@ -91,6 +94,11 @@ Stated plainly, so nobody relies on it for more than it is.
   Events from the network (a will change, a recovery) are not followed yet.
 - **A proof server must be running on the person's own machine**, and the first check-in downloads
   a 448 MB key.
+- **Sealed messages have not run on a network.** Adding the register, sealing, handing over and
+  opening are tested on the in-memory chain, and the register's own circuits ran on Preview through
+  the network script. Files are kept in the ar.io sandbox, which deletes them after about three days
+  and takes at most 5 MiB. Only an heir who made their own key can receive one, and every guardian
+  must have made their own keys.
 - **Only the owner's passkey can check in.** The wallet-key check-in the contract supports is not
   offered in live mode.
 

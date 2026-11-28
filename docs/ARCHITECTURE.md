@@ -257,7 +257,8 @@ The register never receives a message or a key. A reader collects the pieces fro
 opens the text on their own device. Tests: [`seals.test.ts`](../contracts/test/seals.test.ts). The
 demo's **Messages** tab runs the compiled register next to the compiled vault. The network script
 has run it on Preview (`--seals`), and the reader page (`#/read`, `app/src/live/reader.ts`) reads a
-vault and a register from Preview's indexer with no wallet. Live mode does not create one yet.
+vault and a register from Preview's indexer with no wallet. Live mode adds one beside a live
+vault ([Sealed messages in live mode](#sealed-messages-in-live-mode)).
 
 ## The SDK
 
@@ -352,7 +353,9 @@ whichever it is on ([`app/src/chain/types.ts`](../app/src/chain/types.ts)):
 ```
 VaultChain   one vault: its address, its public ledger, the chain's time,
              call(circuit, privateState, ...args), refresh(), subscribe()
-VaultHost    where vaults live: createVault(config, { resume, onRecord }), openVault(address)
+VaultHost    where vaults live: createVault(config, { resume, onRecord }), openVault(address),
+             createRegister(vault, keeperCommit, { resume, onRecord }), openRegister(address, vault)
+RegisterChain  one seal register: its ledger, call(circuit, secrets, ...args), refresh(), subscribe()
 ```
 
 | | In-memory chain (`#/demo`) | Live chain (`#/app`) |
@@ -371,8 +374,11 @@ clock control, and every secret is in a record that survives a reload.
 
 **The live chain** is Midnight.js 5.0.1: the indexer public-data provider,
 a client for the proof server, and the wallet for balancing and submitting. The circuit artifacts are fetched over HTTP from
-`/zk/codicil_vault/` ([`zk-server.ts`](../app/zk-server.ts) serves `contracts/managed/codicil_vault`
-in the dev and preview servers). A proving key is up to 448 MB, so downloads report progress and
+`/zk/codicil_vault/` and `/zk/codicil_seals/` ([`zk-server.ts`](../app/zk-server.ts) serves
+`contracts/managed` in the dev and preview servers). A transaction names each proof's circuit by
+contract and verifier key hash; `keysByLocation` in [`live/prover.ts`](../app/src/live/prover.ts)
+picks the right contract's files by that hash, so a register's `handOver` proves the vault's
+`isReleasedForContract` in the same transaction. A proving key is up to 448 MB, so downloads report progress and
 finished ones are kept in the browser's Cache Storage until the file changes
 ([`live/zk-artifacts.ts`](../app/src/live/zk-artifacts.ts)). Private state is not kept by
 Midnight.js: the store hands each call exactly the secrets it needs.
@@ -439,3 +445,28 @@ right faucet), no DUST yet, no proof server (with the command), a declined appro
 node refused (with the node's own reason), a dropped connection.
 
 Limits of live mode today are listed in the [roadmap](ROADMAP.md#live-mode-what-it-does-not-do-yet).
+
+### Sealed messages in live mode
+
+Built on D20 to D22. The owner presses **Add a seal register**: the live host deploys
+`codicil_seals` with Midnight.js (staged like the vault, the record saved before anything is sent,
+continued from the chain after an interruption), then runs `provePasskeyOwner` so readers see the
+register is the owner's. The keeper secret is `deriveFromRoot(root, "keeper:<record id>")`: never
+stored, and back on a new device with the printed code.
+
+Sealing, for one heir who made their own key:
+
+1. Words are sealed with `sealMessage`; a file with `sealFile`, whose encrypted body goes to the
+   blob store (`arweaveSandboxStore()`: at most 5 MiB, deleted after about three days, said beside
+   the upload). A message with both has two seals.
+2. The register's `seal` records each fingerprint and a commitment to each guardian's piece.
+3. The heir's sealed text or file pointer is sealed to the heir's box key, and each guardian's
+   pieces to that guardian's, as follow-ups (`codicil:letter:v1:`, the same channel as letters). The
+   owner copies them from the vault page; the person pastes them where they pasted their letter.
+
+Nothing on the chain names the heir. After the release, a guardian's app that is opened calls
+`handOver` for every piece it holds, once, through the transaction sheet. The heir's app reads the
+pieces from the register's ledger (`piecesHandedOver`), fetches the body, checks its length and
+SHA-256, rebuilds the key, opens it, and offers the file for download. Before the release it says
+why it cannot open; a purged body is reported as gone. Tests:
+[`live-sealed.test.ts`](../app/test/live-sealed.test.ts), on the in-memory chain.

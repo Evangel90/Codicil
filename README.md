@@ -50,10 +50,12 @@ Wave 3, in progress. Test networks only, and unaudited.
   whole story on Preview with a wallet built from a seed. Nothing in it depends on one device: what
   the browser keeps is encrypted, Face ID or a printed recovery code opens it, the same code
   replaces a lost passkey on the vault, and heirs and guardians make their own keys
-  ([D22](docs/DECISIONS.md)).
+  ([D22](docs/DECISIONS.md)). The owner can add a seal register beside the vault and seal words or
+  a file (up to 5 MiB, on the ar.io test sandbox, deleted after about three days) for one heir;
+  after the release, guardians' apps hand their pieces over by themselves and the heir's app opens it.
 - **Not done yet:** live mode has not been run with the Lace extension itself, and a check-in from
-  a browser is not yet proven on a network. Sealed messages, disclosures and the canary are created
-  in the guided demo only, not in live mode.
+  a browser is not yet proven on a network. Sealed messages in live mode are tested on the
+  in-memory chain only. Public disclosures and the canary are created in the guided demo only.
 
 See [What changed this Wave](#what-changed-this-wave). Demo video and deck: *coming*.
 
@@ -404,8 +406,9 @@ Design decisions: [docs/DECISIONS.md](docs/DECISIONS.md). Error catalogue: [docs
 2. In the app: writing a will from scratch, and heirs creating their own keys on their own devices.
 3. A recovery that can outlast a deadline, and owner-signed rotation of a single lost key
    ([D18](docs/DECISIONS.md)).
-4. Sealed messages, public disclosures and the seal register in live mode: today they run in the
-   guided demo ([D20, D21](docs/DECISIONS.md)).
+4. Public disclosures and the canary in live mode, and a first run of live sealed messages on a
+   network. Sealed messages for one heir and the seal register are built in live mode
+   ([D20, D21, D22](docs/DECISIONS.md)).
 5. Stretch: unlinkable check-ins, sealed files on lasting storage (they run in the guided demo), and executor disclosures for
    courts and tax authorities.
 
