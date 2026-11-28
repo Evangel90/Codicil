@@ -18,6 +18,7 @@
 // by itself and offers it for download.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useObjectUrl } from '../components/useObjectUrl.js';
 import type { PlainFile } from '@codicil/sdk';
 import { Phase } from '@codicil/contracts/vault';
 import { HashChip, Icon, ICONS, Segmented } from '../components/ui.js';
@@ -252,8 +253,7 @@ function SealedFile({ s, m, reader }: { s: Snapshot; m: MessageView; reader: 're
     }
   }, [ready, f.opened]);
   const opened = f.opened;
-  const url = useMemo(() => (opened ? URL.createObjectURL(new Blob([opened.bytes as BlobPart], { type: opened.type })) : undefined), [opened?.bytes]);
-  useEffect(() => () => { if (url) URL.revokeObjectURL(url); }, [url]);
+  const url = useObjectUrl(opened?.bytes, opened?.type);
   const more = m.needed - Math.min(m.handed.length, m.needed);
   if (opened && url) {
     return (
@@ -936,3 +936,4 @@ export function MessagesView({ s, focus, onFocused }: { s: Snapshot; focus?: Foc
   if (s.actor.kind === 'guardian') return <GuardianPieces key={s.actor.id} s={s} id={s.actor.id} />;
   return <StrangerMessages s={s} />;
 }
+

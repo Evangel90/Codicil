@@ -6,6 +6,7 @@
 // release; a guardian's app hands its pieces over by itself.
 
 import { useEffect, useMemo, useState } from 'react';
+import { useObjectUrl } from '../../components/useObjectUrl.js';
 import { Phase } from '@codicil/contracts/vault';
 import { HashChip, Icon, ICONS } from '../../components/ui.js';
 import { fmtBytes, readPicked } from '../../demo/files.js';
@@ -217,8 +218,7 @@ export function HeirSealed({ me }: { me: HeirView }) {
 
 function SealedItem({ m, owner }: { m: MessageView; owner: string }) {
   const file = m.file;
-  const url = useMemo(() => (file ? URL.createObjectURL(new Blob([file.bytes as BlobPart], { type: file.type })) : undefined), [file]);
-  useEffect(() => () => { if (url) URL.revokeObjectURL(url); }, [url]);
+  const url = useObjectUrl(file?.bytes, file?.type);
   const what = m.hasFile ? (m.hasText ? 'A message and a file' : 'A file') : 'A message';
   return (
     <div className="card pad-24 stack-12">
