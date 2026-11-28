@@ -187,7 +187,7 @@ What you need:
 |---|---|
 | Chrome with the [Lace wallet](https://www.lace.io/), set to Midnight Preview or Preprod | It pays the fees and signs. The app reads the network and its service addresses from the wallet |
 | tNIGHT from a faucet ([Preview](https://faucet.preview.midnight.network/), [Preprod](https://midnight-tmnight-preprod.nethermind.dev/)), with "Generate tDUST" turned on in Lace | Fees are paid in DUST, which tNIGHT generates over time. Creating a vault takes about 30 DUST (about 12 minutes of generation from 5,000 tNIGHT); any other action takes under 1 |
-| A proof server on your machine, in Docker with at least 8 GB of memory | Proofs are made locally, so secrets never leave your computer |
+| A proof server on your machine, in Docker with at least 8 GB of memory | Proofs are made locally, so secrets never leave your computer. Or choose another under **Proofs** in the app: [deploy/proof-server](deploy/proof-server/README.md) runs one on a server, and says what its operator can see |
 | The proving keys: `npm run compile:full` (about 4 minutes, 2.7 GB) | The app serves them to itself; a check-in's key is 448 MB and is downloaded once, then kept by the browser |
 
 ```bash

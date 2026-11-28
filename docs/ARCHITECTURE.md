@@ -400,7 +400,12 @@ services to use, the person's address, their balances, "balance and sign this tr
 - [`live/lace.ts`](../app/src/live/lace.ts): the Lace extension through the Midnight DApp connector
   (API 4.1.0, `window.midnight`). The network id and the indexer, node and proof-server addresses
   come from the wallet's own configuration, so the app holds no endpoint and no provider token, and
-  works on whichever test network the wallet is on (Preview or Preprod).
+  works on whichever test network the wallet is on (Preview or Preprod). The one exception is the
+  proof server, which the person may change under **Proofs** in the wallet bar
+  ([`live/proof-server.ts`](../app/src/live/proof-server.ts)): this computer (the default), a hosted
+  one the build names in `VITE_HOSTED_PROOF_SERVER`, or an https address they type. Choosing one on
+  another computer shows what its operator can see. [`deploy/proof-server`](../deploy/proof-server/README.md)
+  runs one.
 - [`scripts/headless-wallet.ts`](../app/scripts/headless-wallet.ts): a wallet built from a seed with
   the wallet SDK, sharing its code with the Preprod script. `npm run live:e2e` uses it to drive the
   live store and the live chain end to end on a real network with nobody clicking.

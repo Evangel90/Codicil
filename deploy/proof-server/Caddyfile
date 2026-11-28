@@ -1,0 +1,41 @@
+# HTTPS in front of the proof server. Caddy gets and renews the certificate.
+{
+	servers {
+		timeouts {
+			# A proof request uploads up to ~450 MB and can take minutes.
+			read_body 15m
+			write 15m
+			idle 5m
+		}
+	}
+}
+
+{$DOMAIN} {
+	# Only the apps named in ALLOWED_ORIGINS may call it from a browser, so
+	# another website cannot use this server's machine for its own proofs.
+	# (Scripts that send no Origin still can: this is not authentication.)
+	# origins.caddy is written from ALLOWED_ORIGINS by origins.sh.
+	@foreign {
+		header Origin *
+		import origins.caddy
+	}
+	respond @foreign "This proof server serves Codicil only." 403
+
+	request_body {
+		max_size 1GB
+	}
+
+	reverse_proxy proof-server:6300 {
+		flush_interval -1
+		transport http {
+			read_timeout 15m
+			write_timeout 15m
+		}
+	}
+
+	log {
+		# Request lines only: bodies (the private inputs) are never logged.
+		output stdout
+		format console
+	}
+}

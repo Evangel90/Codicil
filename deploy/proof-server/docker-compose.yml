@@ -1,0 +1,39 @@
+# A Midnight proof server on the internet, for Codicil's "hosted proof server".
+# Read README.md first: whoever runs this can read the private inputs of every
+# proof sent to it.
+#
+#   cp .env.example .env   # set DOMAIN and ALLOWED_ORIGINS
+#   docker compose up -d
+
+services:
+  proof-server:
+    image: midnightntwrk/proof-server:9.0.2
+    restart: unless-stopped
+    environment:
+      # Each worker can need about 5 GB for Codicil's largest circuit (the
+      # passkey check-in). Two workers want a 16 GB machine; use 1 on 8 GB.
+      MIDNIGHT_PROOF_SERVER_NUM_WORKERS: ${NUM_WORKERS:-2}
+      # Requests waiting beyond the workers; more are refused, not queued forever.
+      MIDNIGHT_PROOF_SERVER_JOB_CAPACITY: ${JOB_CAPACITY:-6}
+      MIDNIGHT_PROOF_SERVER_JOB_TIMEOUT: "900"
+    volumes:
+      # The public parameters it downloads on first start, kept across restarts.
+      - zk-params:/var/cache/midnight/zk-params
+    # Not published: only Caddy reaches it.
+    expose: ["6300"]
+
+  caddy:
+    image: caddy:2.10
+    restart: unless-stopped
+    depends_on: [proof-server]
+    ports: ["80:80", "443:443"]
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./origins.caddy:/etc/caddy/origins.caddy:ro
+      - caddy-data:/data
+
+volumes:
+  zk-params: {}
+  caddy-data: {}
