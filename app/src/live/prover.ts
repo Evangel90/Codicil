@@ -190,9 +190,12 @@ export function proofServerProver(url: string, keys: KeySource, options: ProofSe
       keys.release?.(circuit);
       return post('/prove', parts);
     },
-    // The ledger asks for nothing through this; the proof server is given the key in `prove`.
-    async lookupKey() {
-      return undefined;
+    // The ledger looks each circuit up before it proves, and refuses to go on
+    // without an answer. It needs the verifier key and the IR; the proving key
+    // goes to the proof server in `prove` above, so the answer leaves it empty
+    // rather than hold up to 448 MB in the page a second time.
+    async lookupKey(circuit) {
+      return { proverKey: new Uint8Array(0), verifierKey: await keys.getVerifierKey(circuit), ir: await keys.getZKIR(circuit) };
     },
   };
 }

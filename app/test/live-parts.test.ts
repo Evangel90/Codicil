@@ -507,6 +507,16 @@ describe('asking the proof server, without a 448 MB key in memory', () => {
     expect(same(posts[2].body, createProvingPayload(preimage, undefined, { proverKey: large, verifierKey, ir }))).toBe(true);
   });
 
+  it('answers the ledger\'s key lookup with the verifier key and IR, never the proving key', async () => {
+    // The ledger refuses to prove a circuit it cannot look up ("attempted proof, but couldn't find
+    // keys"), which an empty answer made every live transaction do. Found on Preview, 28 Nov 2026.
+    let proverAsked = 0;
+    const keys = { getProverKey: async () => { proverAsked++; return pattern(10, 1); }, getVerifierKey: async () => verifierKey, getZKIR: async () => ir };
+    const found = await proofServerProver('http://localhost:6300', keys).lookupKey(`contract:${'ab'.repeat(32)}/deposit?vk=${'cd'.repeat(32)}`);
+    expect(found).toEqual({ proverKey: new Uint8Array(0), verifierKey, ir });
+    expect(proverAsked).toBe(0);
+  });
+
   it('says so when the proof server refuses or is not there', async () => {
     const preimage = await depositPreimage();
     const keys = { getProverKey: async () => pattern(10, 1), getVerifierKey: async () => verifierKey, getZKIR: async () => ir };
