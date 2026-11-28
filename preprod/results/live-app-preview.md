@@ -1,28 +1,28 @@
 # Live mode end to end on preview
 
-Run by `npm run live:e2e` (app/scripts/live-e2e.ts), finished 2026-11-26T02:49:40.113Z.
+Run by `npm run live:e2e` (app/scripts/live-e2e.ts), finished 2026-11-28T19:09:39.611Z.
 The app's own live store and live chain, with the test wallet from a seed in place of Lace and a software key in place of Face ID.
 
-- Vault: `9a65aa34f18a79fa6c8974fcea355b4d9c2947dc7ffcfc37a7dda5169de091cc`
+- Vault: `6a9d51c1415693f0403f2d16dc6fdb96a98e633bb8ece626a9603bd44fa9ff1e`
 - Wallet: `mn_addr_preview1ucfa5n7sadm7xtfhdukmqt30fd2a375q8lmtmhyl8dp7wv4eep5s22l0fp`
 - Timers: check in every 5 min, 2 min challenge window
 - Deployment: 8 transactions (deploy, then 7 circuits added)
 - Heir paid: 6 tNIGHT of a 10 tNIGHT estate
-- DUST: 276.74 at the start of this invocation, 247.55 at the end
+- DUST: 4,555.52 at the start of this invocation, 4,551.64 at the end
 
 | Step | Transaction | Block | Fee (DUST) | Time |
 |---|---|---|---|---|
-| owner: deploy (9 circuits) | `39e0933c3f929c4d7d973323b5b861691cdaf1965b56f8e97659fe106dbc8c9c` | | | |
-| owner: add `updateSettingsEd25519` | `0b25db8befc5d89fbd823af0a6173c4c4a4c9c129d1b63dcc210b045a62a0eb2` | | | |
-| owner: add `updateSettingsPasskey` | `fc1623af9c2cef709cad39dc7b364e2d62b56f9a5cf0468443aa0d59f26940ef` | | | |
-| owner: add `startRecovery` | `269c7eeeb5265c34ba0e6a7b7621e5da55163361a680388f256377924bff9d9c` | | | |
-| owner: add `finishRecovery` | `996d70b545c0d2ecef712bf290b1d1cd29ba737e859065de17c6f372f24263d0` | | | |
-| owner: add `updateWillEd25519` | `89da8d73b5c98598ef5a0ca32c8ba42010434c8216aa2ea4be499dff48da983e` | | | |
-| owner: add `updateWillPasskey` | `b792e4d487efcbc3d346ec7878f0b8f5bd4cc943f6ab82846cc191e66c9f8e1e` | | | |
-| owner: add `triggerAttestation` | `b629727b394866ec1ad89cba7a3ac453950da0f98efca22bbfb13dc344573841` | | | |
-| owner: deposit | `e1087a97369b535dda4259a4b9bec8d785a17bf59a994715764633975bed9d89` | 274046 | 0.593 | 23 s |
-| guardian: guardianAttest | `d1897a4fc3bcb56cb34abb6f354f1523146cd6534da68a0fca7389c121054cbb` | 274051 | 0.578 | 27 s |
-| owner: checkInPasskey | `1c508b0dd6147fdbc0ef0d272c219a4398e872b99a89e9664a1ca49a6ce694c1` | 274062 | 0.256 | 65 s |
-| heir: triggerTimeout | `8a9724ffb2440fd959830cb0c2702fc6e92b8670290779810d65a5a0c85d0206` | 274110 | 0.244 | 19 s |
-| heir: finalizeRelease | `8b71aa044f271586e08a4f8b84309aced898c4b9c76dab476dce4a6f6b44499c` | 274131 | 0.258 | 23 s |
-| heir: claim | `aec0d737b1bb62240b089520d9c13d297142763bf25b2e30c15ff1c26a9cfdc1` | 274137 | 0.534 | 37 s |
+| owner: deploy (9 circuits) | `37649f588288f617bf98c069961a0a0c24160e30bf1e7fba58ec8bb74014703c` | | | |
+| owner: add `updateSettingsEd25519` | `21aef3f47f52e928c459e73e8f6cba1b76b35c30bcc2b0cd42f224ac950954fc` | | | |
+| owner: add `updateSettingsPasskey` | `1fdc45181f742aa358f5914691faed6f091b28a77ae2a8becf285fdd7aabc0cc` | | | |
+| owner: add `startRecovery` | `418b909840063a5af98f222c1f47a09740405effdaf9a3fca8b7084be1d454a5` | | | |
+| owner: add `finishRecovery` | `5efb61854f51ca0bc519773978a83122c8282f8f5a45922dec20073dc420cd7b` | | | |
+| owner: add `updateWillEd25519` | `4bb7761024f361e9b3fd23e505b85b33057bcfd8d1f5ae9565009680ca623071` | | | |
+| owner: add `updateWillPasskey` | `642eaaaab5632e0b6e5f4c2d3fc680c1f6073bdac38de6a07d1769aec71cda20` | | | |
+| owner: add `triggerAttestation` | `188c0d25297187325acfb2f93e8a78d5ef0f1b294fd8f22f7276af2a6750f20f` | | | |
+| owner: deposit | `cdb512ea16e4117eac5272233371f0df690f209bd17f5141ea8310cacd7570f8` | 312628 | 0.51 | 18 s |
+| guardian: guardianAttest | `ee603b1e9c2dcc217d536e7718713aeacdb094c9c5fd14ce2822f81721fa01d0` | 312632 | 0.421 | 25 s |
+| owner: checkInPasskey | `ab82e0888c4902f565e9e6dd08076a752257fd6e6ee8990d42c7d1b3715d10b8` | 312640 | 0.258 | 48 s |
+| heir: triggerTimeout | `defbe533f83b7debd2d8d79dfa35b6c8ebf68976dd401a29a5a5b6d413883e98` | 312692 | 0.246 | 23 s |
+| heir: finalizeRelease | `89af6e2a3ced948bfcad6fe4c8a2434e8e5ff77657d1e84dbf4a4f869d2bfafe` | 312712 | 0.26 | 23 s |
+| heir: claim | `77f2fdafdc635f6fc672ad5c5fbd0aae88f0756d6919eac3e6d5ef98f1d5f70e` | 312717 | 0.224 | 29 s |

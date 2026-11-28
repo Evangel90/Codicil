@@ -182,6 +182,23 @@ MIDNIGHT_NETWORK=preview npm run live:e2e
 
 Its timers are `CODICIL_LIVE_EVERY_S` (300) and `CODICIL_LIVE_WINDOW_S` (120).
 
+`--sealed` runs what D20 to D22 add, with its own records beside the plain run's: the heir and the
+guardian make their own keys and answer an invitation, the owner adds a seal register and seals a
+message and a small PDF for the heir (the encrypted body goes to the ar.io sandbox), and after the
+release the guardian's app hands its pieces over by itself and the heir's app opens the file and
+checks it is the same bytes. It writes `preprod/results/live-app-<network>-sealed.md`.
+
+```bash
+MIDNIGHT_NETWORK=preview npm run live:e2e -- --sealed
+```
+
+Both ran on Preview on 28 November 2026. The first live run since the proof server client was
+replaced found that it answered the ledger's key lookup with nothing, so no transaction after a
+deployment could be proved; that is fixed. A deployment stage sent during a short indexer outage
+waited an hour for a confirmation that never came although it had landed; waits now restart every
+three minutes and give up after twenty. The sealed run was resumed twice, so its results list only
+the circuits added in the last invocation, not all seven.
+
 ## Where sealed files are kept: the ar.io sandbox
 
 A sealed file's body is encrypted before it leaves the browser, then stored outside the chain

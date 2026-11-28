@@ -19,6 +19,13 @@
 // The three people are three separate stores with separate storage, as three
 // browsers would be. They share one wallet here, which pays every fee.
 //
+// With `--sealed` the run also does what D20 to D22 add, on the network: the
+// heir and the guardian make their own keys and answer an invitation, the
+// owner adds a seal register and seals a message and a PDF for the heir (the
+// PDF's encrypted body goes to the ar.io sandbox), and after the release the
+// guardian's app hands its pieces over by itself and the heir's app opens the
+// same bytes. Its records are kept apart from the plain run's.
+//
 // It is resumable: stop it at any point and run it again. `--fresh` starts a
 // new vault. Needs what `npm run preprod:run` needs (docs/PREPROD.md): the
 // proving keys, a proof server, a funded test wallet in `.env`.
@@ -35,14 +42,17 @@ import { createNoiseFilter } from '../../preprod/src/noise.js';
 import { ENV_PATH, networkPaths, REPO_ROOT } from '../../preprod/src/paths.js';
 import { writeFileAtomic } from '../../preprod/src/state.js';
 import { acquireLock, openWallet, readBalances, waitForSync } from '../../preprod/src/wallet.js';
-import type { CallOutcome, VaultChain, VaultHost } from '../src/chain/types.js';
+import type { CallOutcome, RegisterChain, VaultChain, VaultHost } from '../src/chain/types.js';
 import { approveWithPasskey, createDemoPasskey } from '../src/demo/passkey.js';
 import { LiveHost } from '../src/live/live-chain.js';
 import { describeProblem } from '../src/live/problems.js';
-import { newRecoveryCode, recoveryCodeToText } from '@codicil/sdk';
+import { newRecoveryCode, recoveryCodeToText, type PlainFile } from '@codicil/sdk';
+import { sha256 } from '@noble/hashes/sha2.js';
+import { bytesToHex } from '@noble/hashes/utils.js';
+import { ARWEAVE_SANDBOX, arweaveSandboxStore } from '../src/live/arweave.js';
 import { readWithCode } from '../src/live/keyring.js';
 import type { OwnerRecord, RecordStorage } from '../src/live/records.js';
-import { CLOCK_MARGIN, LiveStore, MINUTE, type HeirView, type LiveSnapshot, type OwnerView } from '../src/live/store.js';
+import { CLOCK_MARGIN, LiveStore, MINUTE, type GuardianView, type HeirView, type InvitedView, type LiveSnapshot, type OwnerView } from '../src/live/store.js';
 import { formatDust, formatNight, STAR_PER_NIGHT } from '../src/live/wallet.js';
 import { hasProvingKeys, serveAllArtifacts, ZK_ROUTE } from '../zk-server.js';
 import { HeadlessWallet } from './headless-wallet.js';
@@ -104,6 +114,27 @@ interface Row { step: string; circuit: string; txHash: string; blockHeight?: num
 
 /** The chain boundary, unchanged, with a note taken of each call's receipt. */
 function recording(host: VaultHost, rows: Row[], who: string): VaultHost {
+  const note = (step: string, circuit: string, out: CallOutcome, started: number): void => {
+    const row: Row = {
+      step, circuit, txHash: out.receipt?.txHash ?? '?', blockHeight: out.receipt?.blockHeight,
+      feeSpeck: out.receipt?.fee?.toString(), seconds: (Date.now() - started) / 1000,
+    };
+    rows.push(row);
+    log(`  ${row.step}: block ${row.blockHeight}, tx ${row.txHash}, ${row.seconds.toFixed(0)} s${out.receipt?.fee !== undefined ? `, fee ${formatDust(out.receipt.fee, 3)} DUST` : ''}`);
+  };
+  const wrapRegister = (reg: RegisterChain): RegisterChain => ({
+    get address() { return reg.address; },
+    get vault() { return reg.vault; },
+    get ledger() { return reg.ledger; },
+    refresh: () => reg.refresh(),
+    subscribe: (fn) => reg.subscribe(fn),
+    async call(circuitId, secrets, ...args): Promise<CallOutcome> {
+      const started = Date.now();
+      const out = await reg.call(circuitId, secrets, ...args);
+      note(`${who}: register ${circuitId}`, circuitId, out, started);
+      return out;
+    },
+  });
   const wrap = (chain: VaultChain): VaultChain => ({
     get address() { return chain.address; },
     get ledger() { return chain.ledger; },
@@ -132,6 +163,13 @@ function recording(host: VaultHost, rows: Row[], who: string): VaultHost {
     onStage: host.onStage && ((fn) => host.onStage!(fn)),
     createVault: async (config, options) => wrap(await host.createVault(config, options)),
     openVault: async (address) => wrap(await host.openVault(address)),
+    createRegister: host.createRegister && (async (vault, keeperCommit, options) => {
+      const started = Date.now();
+      const reg = await host.createRegister!(vault, keeperCommit, options);
+      log(`  ${who}: register deployed at ${reg.address}, ${((Date.now() - started) / 1000).toFixed(0)} s`);
+      return wrapRegister(reg);
+    }),
+    openRegister: host.openRegister && (async (address, vault) => wrapRegister(await host.openRegister!(address, vault))),
   };
 }
 
@@ -140,6 +178,27 @@ function mustSucceed(ok: boolean, s: LiveSnapshot, what: string): void {
   if (ok) return;
   const p = s.tx?.problem ?? s.deploy?.problem ?? s.load.problem;
   throw new Error(`${what} failed. The app would say: "${p?.title ?? 'unknown'}: ${p?.body ?? ''}"${p?.detail ? ` [${p.detail}]` : ''}`);
+}
+
+/** A small, real PDF with one page of text: what an owner might seal for an heir. */
+function samplePdf(): PlainFile {
+  const text = 'The deed to the house is in the blue folder, top drawer.';
+  const objs = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
+    '', // contents, below
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+  ];
+  const stream = `BT /F1 18 Tf 72 700 Td (${text}) Tj ET`;
+  objs[3] = `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`;
+  let out = '%PDF-1.4\n';
+  const offsets: number[] = [];
+  objs.forEach((o, i) => { offsets.push(out.length); out += `${i + 1} 0 obj\n${o}\nendobj\n`; });
+  const xref = out.length;
+  out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${offsets.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}`;
+  out += `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return { name: 'deed.pdf', type: 'application/pdf', bytes: new TextEncoder().encode(out) };
 }
 
 async function waitUntil(target: number, what: string): Promise<void> {
@@ -158,6 +217,7 @@ async function waitUntil(target: number, what: string): Promise<void> {
 async function main(): Promise<number> {
   installRedaction();
   const fresh = process.argv.includes('--fresh');
+  const sealed = process.argv.includes('--sealed');
   const envText = existsSync(ENV_PATH) ? readFileSync(ENV_PATH, 'utf8') : undefined;
   const env = mergeEnv(envText === undefined ? {} : parseDotEnv(envText), process.env);
   for (const key of [ENV_KEYS.seed, ENV_KEYS.blockfrost]) if ((env[key]?.length ?? 0) >= 8) secrets.push(env[key]!);
@@ -174,7 +234,9 @@ async function main(): Promise<number> {
 
   const paths = networkPaths(cfg.name);
   mkdirSync(paths.dir, { recursive: true });
-  const files = { owner: join(paths.dir, 'live-owner.json'), heir: join(paths.dir, 'live-heir.json'), guardian: join(paths.dir, 'live-guardian.json'), rows: join(paths.dir, 'live-rows.json') };
+  const tag = sealed ? 'live-sealed' : 'live';
+  const files = { owner: join(paths.dir, `${tag}-owner.json`), heir: join(paths.dir, `${tag}-heir.json`), guardian: join(paths.dir, `${tag}-guardian.json`), rows: join(paths.dir, `${tag}-rows.json`) };
+  const blobs = sealed ? { store: arweaveSandboxStore(), maxBytes: ARWEAVE_SANDBOX.maxBytes } : undefined;
   if (fresh) {
     for (const f of Object.values(files)) {
       if (existsSync(f)) renameSync(f, f.replace(/\.json$/, `-${new Date().toISOString().replace(/[:.]/g, '-')}.json`));
@@ -204,22 +266,48 @@ async function main(): Promise<number> {
     const save = () => writeFileAtomic(files.rows, JSON.stringify(rows, null, 2), 0o644);
 
     // ── The owner's browser ──
-    const owner = new LiveStore({ storage: fileStorage(files.owner), passkeys, rpId: 'localhost' });
+    const owner = new LiveStore({ storage: fileStorage(files.owner), passkeys, rpId: 'localhost', files: blobs });
     owner.walletName = wallet.name;
     const ownerCode = await openStore(owner, files.owner.replace(/\.json$/, '.code'));
     await owner.attach(recording(live, rows, 'owner'));
     const ownerView = () => owner.getSnapshot().active as OwnerView | undefined;
 
+    // The heir's and the guardian's browsers. With --sealed they exist before
+    // the vault does: each makes its own key and answers an invitation.
+    const guardian = new LiveStore({ storage: fileStorage(files.guardian), passkeys, files: blobs });
+    guardian.walletName = wallet.name;
+    await openStore(guardian, files.guardian.replace(/\.json$/, '.code'));
+    await guardian.attach(recording(live, rows, 'guardian'));
+    const heir = new LiveStore({ storage: fileStorage(files.heir), passkeys, files: blobs });
+    heir.walletName = wallet.name;
+    await openStore(heir, files.heir.replace(/\.json$/, '.code'));
+    await heir.attach(recording(live, rows, 'heir'));
+    const answer = async (who: LiveStore, role: 'heir' | 'guardian', name: string): Promise<string> => {
+      if (who.getSnapshot().active?.role !== 'invited') await who.join(owner.makeInvitation(role, name, 'Test owner'));
+      return (who.getSnapshot().active as InvitedView).reply;
+    };
+
     if (!ownerView()) {
       log('');
       log(`── owner: create a vault (check in every ${everyS / 60} min, ${windowS / 60} min challenge window) ──`);
-      const ok = await owner.createVault({
-        ownerName: 'Test owner',
-        heirs: [{ name: 'First heir', sharePct: 60 }, { name: 'Second heir', sharePct: 40, backupName: 'Backup heir' }],
-        guardians: ['First guardian', 'Second guardian'],
-        threshold: 2,
-        timers: { every: everyS, window: windowS, grace: 0, testing: true },
-      }, createDemoPasskey());
+      const timers = { every: everyS, window: windowS, grace: 0, testing: true };
+      let ok: boolean;
+      if (sealed) {
+        log('  the heir and the guardian each made their own key and answered an invitation');
+        ok = await owner.createVault({
+          ownerName: 'Test owner', keys: 'theirs', threshold: 1, timers,
+          heirs: [{ name: 'First heir', sharePct: 100, reply: await answer(heir, 'heir', 'First heir') }],
+          guardians: ['First guardian'], guardianReplies: [await answer(guardian, 'guardian', 'First guardian')],
+        }, createDemoPasskey());
+      } else {
+        ok = await owner.createVault({
+          ownerName: 'Test owner',
+          heirs: [{ name: 'First heir', sharePct: 60 }, { name: 'Second heir', sharePct: 40, backupName: 'Backup heir' }],
+          guardians: ['First guardian', 'Second guardian'],
+          threshold: 2,
+          timers,
+        }, createDemoPasskey());
+      }
       mustSucceed(ok, owner.getSnapshot(), 'creating the vault');
     } else if (ownerView()!.status !== 'ready') {
       log('');
@@ -240,12 +328,11 @@ async function main(): Promise<number> {
       save();
     }
 
-    // ── A guardian's browser ──
-    const guardian = new LiveStore({ storage: fileStorage(files.guardian), passkeys });
-    guardian.walletName = wallet.name;
-    await openStore(guardian, files.guardian.replace(/\.json$/, '.code'));
-    await guardian.attach(recording(live, rows, 'guardian'));
-    if (!guardian.getSnapshot().active) await guardian.join(owner.guardianKit(ownerView()!.guardians[0].id));
+    // ── The guardian opens their letter ──
+    if (guardian.getSnapshot().active?.role !== 'guardian') {
+      const g0 = ownerView()!.guardians[0].id;
+      await guardian.join(sealed ? await owner.sealedLetter(g0) : owner.guardianKit(g0));
+    }
     {
       const g = guardian.getSnapshot().active;
       if (g?.role !== 'guardian' || !g.vault) throw new Error('the guardian could not open the vault');
@@ -270,12 +357,40 @@ async function main(): Promise<number> {
       save();
     }
 
-    // ── An heir's browser ──
-    const heir = new LiveStore({ storage: fileStorage(files.heir), passkeys });
-    heir.walletName = wallet.name;
-    await openStore(heir, files.heir.replace(/\.json$/, '.code'));
-    await heir.attach(recording(live, rows, 'heir'));
-    if (!heir.getSnapshot().active) await heir.join(owner.heirKit(ownerView()!.heirs[0].id));
+    // ── The heir opens their letter ──
+    if (heir.getSnapshot().active?.role !== 'heir') {
+      const h0 = ownerView()!.heirs[0].id;
+      await heir.join(sealed ? await owner.sealedLetter(h0) : owner.heirKit(h0));
+    }
+
+    // ── --sealed: a seal register, and a message and a PDF sealed for the heir ──
+    const pdf = samplePdf();
+    if (sealed) {
+      if (ownerView()!.register?.state !== 'ready') {
+        log('');
+        log('── owner: add a seal register beside the vault ──');
+        mustSucceed(await owner.addRegister(), owner.getSnapshot(), 'adding the seal register');
+        owner.dismissTx();
+        save();
+      }
+      log(`  register ${ownerView()!.register!.address}`);
+      if (ownerView()!.sealed.length === 0 && ownerView()!.vault!.phase === Phase.armed) {
+        log('');
+        log(`── owner: seal a message and ${pdf.name} (${pdf.bytes.length} bytes) for the heir; the body goes to the ar.io sandbox ──`);
+        mustSucceed(await owner.sealFor({ heirId: ownerView()!.heirs[0].id, text: 'With love. The deed is attached.', file: pdf }), owner.getSnapshot(), 'sealing for the heir');
+        owner.dismissTx();
+        save();
+      }
+      const [note] = ownerView()!.sealed;
+      if (!note) throw new Error('nothing was sealed, and the vault is no longer armed: start again with --fresh');
+      for (const letter of note.letters) {
+        const who = letter.to === 'heir' ? heir : guardian;
+        await who.join(letter.text);
+      }
+      const hv = heir.getSnapshot().active as HeirView;
+      const gv = guardian.getSnapshot().active as GuardianView;
+      log(`  heir holds ${hv.messages.length} sealed message(s), state ${hv.messages[0]?.state}; guardian holds ${gv.pieces.total} piece(s)`);
+    }
     const heirView = () => heir.getSnapshot().active as HeirView;
     const refreshHeir = async () => { await heir.open(); return heirView(); };
     let h = await refreshHeir();
@@ -311,6 +426,45 @@ async function main(): Promise<number> {
     }
     if (h.status !== 'claimed') throw new Error(`the run ended with the heir's share ${h.status}, not claimed`);
 
+    let opened = '';
+    if (sealed) {
+      log('');
+      log('── guardian: their app sees the release and hands over its pieces by itself ──');
+      await guardian.open();
+      await guardian.idle();
+      let gv = guardian.getSnapshot().active as GuardianView;
+      if (gv.pieces.handed < gv.pieces.total) {
+        const t = guardian.getSnapshot().tx;
+        log(`  not by itself yet (${t?.status ?? 'no transaction'}${t?.problem ? `: ${t.problem.title}` : ''}); asking it once more`);
+        guardian.dismissTx();
+        mustSucceed(await guardian.autoHandOver(), guardian.getSnapshot(), 'the hand-over');
+        gv = guardian.getSnapshot().active as GuardianView;
+      }
+      guardian.dismissTx();
+      save();
+      log(`  handed over ${gv.pieces.handed} of ${gv.pieces.total} pieces`);
+      if (gv.pieces.handed < gv.pieces.total) throw new Error('the guardian did not hand over every piece');
+
+      log('── heir: their app collects the pieces, fetches the body from the sandbox and opens it ──');
+      // The heir's app watches the register and opens the message by itself once
+      // the indexer shows the pieces; this waits for that, as an open page would.
+      await heir.openMessages();
+      const until = Date.now() + 5 * 60_000;
+      let m = (heir.getSnapshot().active as HeirView).messages[0];
+      while ((m?.state === 'collecting' || m?.state === 'opening') && Date.now() < until) {
+        await sleep(3000);
+        await heir.idle();
+        m = (heir.getSnapshot().active as HeirView).messages[0];
+      }
+      log(`  the heir's app: ${m?.state}, ${m?.have} of ${m?.needed} pieces`);
+      if (m?.state !== 'open') throw new Error(`the sealed message is ${m?.state}${m?.problem ? `: ${m.problem}` : ''}`);
+      const same = m.file && bytesToHex(sha256(m.file.bytes)) === bytesToHex(sha256(pdf.bytes));
+      log(`  text: "${m.text}"`);
+      log(`  file: ${m.file?.name}, ${m.file?.type}, ${m.file?.bytes.length} bytes, ${same ? 'the same bytes that were sealed' : 'NOT the bytes that were sealed'}`);
+      if (!same) throw new Error('the opened file is not the one that was sealed');
+      opened = `- Sealed: a message and \`${pdf.name}\` (${pdf.bytes.length} bytes) for the heir, body on the ar.io sandbox; after the release the guardian's app handed over ${gv.pieces.handed} pieces by itself and the heir's app opened the same bytes (SHA-256 \`${bytesToHex(sha256(pdf.bytes))}\`)`;
+    }
+
     // ── A backup of the owner's browser opens in a clean one ──
     const backup = await owner.exportBackup();
     const restoredStorage: RecordStorage & { text: string | null } = { text: null, load() { return this.text; }, save(t) { this.text = t; } };
@@ -334,6 +488,7 @@ async function main(): Promise<number> {
       `- Timers: check in every ${everyS / 60} min, ${windowS / 60} min challenge window`,
       `- Deployment: ${1 + deployment.inserted.length} transactions (deploy, then ${deployment.inserted.length} circuits added)`,
       `- Heir paid: ${formatNight(h.claimed?.amount ?? 0n)} tNIGHT of a ${formatNight(depositStar)} tNIGHT estate`,
+      ...(opened ? [opened, `- Seal register: \`${ownerView()!.register?.address}\``] : []),
       `- DUST: ${formatDust(start.dust, 2)} at the start of this invocation, ${formatDust(end.dust, 2)} at the end`,
       '',
       '| Step | Transaction | Block | Fee (DUST) | Time |',
@@ -343,10 +498,10 @@ async function main(): Promise<number> {
       ...rows.map((r) => `| ${r.step} | \`${r.txHash}\` | ${r.blockHeight ?? ''} | ${r.feeSpeck ? formatDust(BigInt(r.feeSpeck), 3) : ''} | ${r.seconds.toFixed(0)} s |`),
       '',
     ];
-    const out = join(REPO_ROOT, 'preprod', 'results', `live-app-${cfg.name}.md`);
+    const out = join(REPO_ROOT, 'preprod', 'results', `live-app-${cfg.name}${sealed ? '-sealed' : ''}.md`);
     writeFileAtomic(out, lines.join('\n'), 0o644);
     log('');
-    log(`complete: the heir's share is claimed. Results in ${out}`);
+    log(`complete: the heir's share is claimed${sealed ? ' and the sealed file opened' : ''}. Results in ${out}`);
     code = 0;
   } catch (e) {
     const p = describeProblem(e, { network: cfg.name });
