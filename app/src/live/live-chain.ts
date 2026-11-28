@@ -120,6 +120,8 @@ export interface LiveHostOptions {
   allowedNetworks?: readonly string[];
   /** A proof can take a minute on a laptop; give up after this long. */
   proofTimeoutMs?: number;
+  /** Where to make proofs instead of the proof server the wallet names: the person's choice. */
+  proofServerUri?: string;
   /** Another way to make proofs, for tests. The default asks the proof server the wallet names. */
   proofProvider?: (keys: KeySource) => ProofProvider;
   fetch?: typeof fetch;
@@ -260,7 +262,8 @@ export class LiveHost implements VaultHost {
 
   /** Ask the wallet where the network is and who the person is, and build the providers. */
   static async connect(options: LiveHostOptions): Promise<LiveHost> {
-    const services = await options.wallet.services();
+    const named = await options.wallet.services();
+    const services = options.proofServerUri ? { ...named, proofServerUri: options.proofServerUri } : named;
     if (options.allowedNetworks && !options.allowedNetworks.includes(services.networkId)) {
       throw new WrongNetwork(services.networkId, options.allowedNetworks);
     }

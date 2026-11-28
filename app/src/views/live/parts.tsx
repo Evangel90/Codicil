@@ -3,12 +3,15 @@
 //
 // Small pieces the live screens share.
 
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Phase } from '@codicil/contracts/vault';
 import { Icon, ICONS } from '../../components/ui.js';
 import type { Problem } from '../../live/problems.js';
 import type { VaultFacts } from '../../live/store.js';
-import { session } from '../../live/session.js';
+import { session, useConnection } from '../../live/session.js';
+import {
+  describeProofServer, HOSTED_PROOF_SERVER, isLocalProofServer, proofServerUrl, type ProofServerChoice,
+} from '../../live/proof-server.js';
 import { networkName } from '../../live/wallet.js';
 
 /** Something went wrong, or something is missing: what, and what to do. */
@@ -120,6 +123,7 @@ export function AnyoneCan({ vault, busy, onStart, onRelease, who }: {
 
 /** What a transaction needs besides tokens, when one of them is missing. */
 export function ProofServerNote({ up, keys }: { up?: boolean; keys?: boolean }) {
+  const c = useConnection();
   if (keys === false) {
     return (
       <ProblemCard problem={{
@@ -127,6 +131,20 @@ export function ProofServerNote({ up, keys }: { up?: boolean; keys?: boolean }) 
         body: 'You can look at your vaults, but nothing can be sent: the files a proof is made from were not built. If you run Codicil from the source code, build them with the command below (about 4 minutes) and start the app again.',
         command: 'npm run compile:full',
       }} />
+    );
+  }
+  if (up === false && !isLocalProofServer(c.proofServer)) {
+    return (
+      <ProblemCard
+        onRetry={() => void session.refresh()}
+        retryLabel="Check again"
+        problem={{
+          kind: 'proof-server', title: 'The proof server is not answering', retry: true,
+          body: `You chose to make proofs on ${describeProofServer(c.proofServer)}, and it did not answer. It may be restarting: check again in a minute, or make proofs on this computer instead.`,
+        }}
+      >
+        <button type="button" className="btn btn-ghost btn-sm" onClick={() => void session.useProofServer({ kind: 'local' })}>Use this computer</button>
+      </ProblemCard>
     );
   }
   if (up === false) {
@@ -139,8 +157,82 @@ export function ProofServerNote({ up, keys }: { up?: boolean; keys?: boolean }) 
           body: 'You can look at your vaults, but every transaction needs a proof, and proofs are made on your own computer so your secrets never leave it. Start Docker, then run this. If you have run it before, run `docker start proof-server` instead.',
           command: 'docker run -d --name proof-server -p 127.0.0.1:6300:6300 midnightntwrk/proof-server:9.0.2',
         }}
-      />
+      >
+        {HOSTED_PROOF_SERVER && (
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => void session.useProofServer({ kind: 'hosted' })}>
+            Use Codicil's hosted proof server
+          </button>
+        )}
+      </ProblemCard>
     );
   }
   return null;
+}
+
+/** What a proof server on someone else's computer can see, said once, wherever the choice is made. */
+export const REMOTE_PROVER_NOTE = 'A proof server is given each proof\'s private inputs: your passkey signatures, salts, and your heirs\' and guardians\' secrets. It cannot move your funds or forge a proof, but whoever runs it could read those inputs. Use one on another computer only if you trust whoever runs it. A passkey check-in also uploads about 450 MB to it.';
+
+/** Choose where proofs are made. */
+export function ProofServerDialog({ onClose }: { onClose: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const c = useConnection();
+  const [kind, setKind] = useState<ProofServerChoice['kind']>(c.proofServerChoice.kind);
+  const [url, setUrl] = useState(c.proofServerChoice.kind === 'custom' ? c.proofServerChoice.url : '');
+  const [error, setError] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    const d = ref.current;
+    if (d && !d.open) d.showModal();
+    d?.addEventListener('close', onClose);
+    return () => d?.removeEventListener('close', onClose);
+  }, [onClose]);
+
+  const save = async () => {
+    let choice: ProofServerChoice;
+    try {
+      choice = kind === 'custom' ? { kind, url: proofServerUrl(url) } : { kind };
+    } catch (e) {
+      setError((e as Error).message);
+      return;
+    }
+    setBusy(true);
+    await session.useProofServer(choice);
+    setBusy(false);
+    ref.current?.close();
+  };
+
+  const option = (k: ProofServerChoice['kind'], title: string, body: ReactNode) => (
+    <label className={`prover-option${kind === k ? ' is-on' : ''}`}>
+      <input type="radio" name="prover" checked={kind === k} onChange={() => { setKind(k); setError(undefined); }} />
+      <span><strong>{title}</strong><span className="small muted">{body}</span></span>
+    </label>
+  );
+
+  return (
+    <dialog ref={ref} className="dialog live-dialog" aria-labelledby="ps-h">
+      <h2 id="ps-h">Where proofs are made</h2>
+      <p className="muted">
+        Every transaction carries a zero-knowledge proof. Proofs are made now on {describeProofServer(c.proofServer)}.
+      </p>
+      <div className="prover-options" role="radiogroup" aria-label="Proof server">
+        {option('local', 'This computer (recommended)', 'Your secrets never leave this computer. Needs Docker and about 8 GB of memory for it.')}
+        {HOSTED_PROOF_SERVER && option('hosted', "Codicil's hosted proof server", 'Nothing to install. Run by the Codicil team on a server of its own.')}
+        {option('custom', 'Another proof server', 'One you or your organisation runs. It must use https://.')}
+      </div>
+      {kind === 'custom' && (
+        <label className="field-label">
+          Its address
+          <input className="field mono" placeholder="https://prover.example.com" autoComplete="off" spellCheck={false} value={url} onChange={(e) => { setUrl(e.target.value); setError(undefined); }} />
+        </label>
+      )}
+      {kind !== 'local' && <p className="small prover-warn">{REMOTE_PROVER_NOTE}</p>}
+      {error && <p className="err-inline" role="alert">{error}</p>}
+      <div className="dialog-actions">
+        <button type="button" className="btn btn-ghost" onClick={() => ref.current?.close()}>Cancel</button>
+        <button type="button" className="btn btn-primary" disabled={busy || (kind === 'custom' && !url.trim())} onClick={() => void save()}>
+          {busy ? 'Connecting again' : 'Use this'}
+        </button>
+      </div>
+    </dialog>
+  );
 }

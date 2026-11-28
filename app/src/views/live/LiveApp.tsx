@@ -15,7 +15,8 @@ import { LiveDeploy, LiveOwner, Sealed } from './LiveOwner.js';
 import { AccessGate, passkeyTrouble, sentence } from './LiveAccess.js';
 import { LiveGuardian, LiveHeir, LiveInvited } from './LivePeople.js';
 import { LiveWizard } from './LiveWizard.js';
-import { CopyLine, downloadText, NetworkLine, ProblemCard, shortAddress } from './parts.js';
+import { CopyLine, downloadText, NetworkLine, ProblemCard, ProofServerDialog, shortAddress } from './parts.js';
+import { describeProofServer } from '../../live/proof-server.js';
 import '../../live.css';
 
 /** What a link like #/app/join/codicil:invite:v1:… carries: an invitation, a sealed letter or a kit. */
@@ -254,12 +255,18 @@ function BackupDialog({ s, onClose }: { s: LiveSnapshot; onClose: () => void }) 
   );
 }
 
-function WalletBar({ c, s, onBackup, onNew }: { c: Connection; s: LiveSnapshot; onBackup: () => void; onNew: () => void }) {
+/** "this computer", "hosted", or the server's host name: short enough for the bar. */
+const proverLabel = (url: string | undefined): string => {
+  const said = describeProofServer(url);
+  return said.startsWith('Codicil') ? 'hosted' : said;
+};
+
+function WalletBar({ c, s, onBackup, onNew, onProver }: { c: Connection; s: LiveSnapshot; onBackup: () => void; onNew: () => void; onProver: () => void }) {
   return (
     <div className="demobar live-bar" role="region" aria-label="Wallet and vaults">
       <div className="wrap demobar-row">
         <span className="eyebrow demo-word">Test network</span>
-        <span className="small">
+        <span className="small live-net-note">
           Midnight {networkName(c.network ?? '')}. Tokens here have no value.
         </span>
         <span className="grow" />
@@ -279,6 +286,9 @@ function WalletBar({ c, s, onBackup, onNew }: { c: Connection; s: LiveSnapshot; 
             </select>
           </label>
         )}
+        <button type="button" className="btn btn-ghost btn-sm" onClick={onProver} title="Where proofs are made">
+          Proofs: {proverLabel(c.proofServer)}
+        </button>
         <button type="button" className="btn btn-secondary btn-sm" onClick={onBackup}>Backup</button>
         <button type="button" className="btn btn-ghost btn-sm" onClick={onNew}>Add a vault</button>
       </div>
@@ -290,6 +300,7 @@ export function LiveApp() {
   const s = useLive();
   const c = useConnection();
   const [backup, setBackup] = useState(false);
+  const [prover, setProver] = useState(false);
   const [adding, setAdding] = useState<'menu' | 'wizard'>();
   const [sealedSeen, setSealedSeen] = useState<string>();
   const [pendingKit, setPendingKit] = useState(kitFromHash);
@@ -363,7 +374,8 @@ export function LiveApp() {
           {connected && <button type="button" className="btn btn-ghost btn-sm" onClick={() => session.disconnect()}>Disconnect</button>}
         </div>
       </header>
-      {connected && isOpen && <WalletBar c={c} s={s} onBackup={() => setBackup(true)} onNew={() => setAdding('menu')} />}
+      {connected && isOpen && <WalletBar c={c} s={s} onBackup={() => setBackup(true)} onNew={() => setAdding('menu')} onProver={() => setProver(true)} />}
+      {prover && <ProofServerDialog onClose={() => setProver(false)} />}
       {kitError && (
         <div className="wrap live-top-note">
           <ProblemCard problem={{ kind: 'input', title: 'That invitation could not be opened', body: kitError, retry: false }}>

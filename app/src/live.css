@@ -32,3 +32,13 @@
   .topbar, .demobar, .appfoot, .btn, .field-label, .lede, .eyebrow { display: none !important; }
   .live-code { border: 1px solid #000; background: none; color: #000; }
 }
+
+/* Where proofs are made */
+.prover-options { display: grid; gap: 8px; }
+.prover-option { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border: 1px solid var(--o-line-2); border-radius: 10px; cursor: pointer; }
+.prover-option.is-on { border-color: var(--o-text); }
+.prover-option input { margin-top: 3px; accent-color: var(--o-text); }
+.prover-option > span { display: grid; gap: 2px; }
+.prover-warn { padding: 10px 12px; border-left: 2px solid var(--o-pending); background: var(--o-pending-soft); border-radius: 0 8px 8px 0; }
+/* The header already names the network; the bar's sentence about it gives way to the controls on narrower screens. */
+@media (max-width: 1380px) { .live-net-note { display: none; } }

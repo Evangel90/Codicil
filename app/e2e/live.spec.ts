@@ -327,3 +327,47 @@ test('an heir answers an invitation in their own browser, and the owner gets onl
   await expect(heirPage.getByText(/That is a reply. It goes back to the person who invited you/)).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test('proofs can be made on another proof server, chosen in the wallet bar and kept after a reload', async ({ page }) => {
+  await withWallet(page, { network: 'preview' });
+  await page.addInitScript(() => {
+    if ('PublicKeyCredential' in window) {
+      (window.PublicKeyCredential as unknown as { isUserVerifyingPlatformAuthenticatorAvailable: () => Promise<boolean> })
+        .isUserVerifyingPlatformAuthenticatorAvailable = async () => false;
+    }
+  });
+  let asked = 0;
+  await page.route('https://prover.example.test/version', (route) => {
+    asked += 1;
+    return route.fulfill({ status: 200, contentType: 'text/plain', headers: { 'access-control-allow-origin': '*' }, body: '9.0.2' });
+  });
+  await page.goto('/#/app');
+  await page.getByRole('button', { name: 'Connect Lace' }).click();
+  const code = await setUpBrowser(page, { passkey: false });
+
+  await page.getByRole('button', { name: 'Proofs: this computer' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Where proofs are made' });
+  await dialog.getByRole('radio', { name: /Another proof server/ }).check();
+  // What a remote server can see is said where the choice is made.
+  await expect(dialog.getByText(/whoever runs it could read those inputs/)).toBeVisible();
+  const address = dialog.getByLabel('Its address');
+  await address.fill('http://prover.example.test');
+  await dialog.getByRole('button', { name: 'Use this' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('must use https://');
+  await address.fill('https://prover.example.test/');
+  await dialog.getByRole('button', { name: 'Use this' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Proofs: prover.example.test' })).toBeVisible();
+  await expect.poll(() => asked).toBeGreaterThan(0);
+
+  await page.reload();
+  await page.getByRole('button', { name: 'Connect Lace' }).click();
+  await page.getByLabel('Your printed recovery code').fill(code);
+  await page.getByRole('button', { name: 'Unlock with the code' }).click();
+  await expect(page.getByRole('button', { name: 'Proofs: prover.example.test' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Proofs: prover.example.test' }).click();
+  await page.getByRole('radio', { name: /This computer/ }).check();
+  await page.getByRole('button', { name: 'Use this' }).click();
+  await expect(page.getByRole('button', { name: 'Proofs: this computer' })).toBeVisible();
+});

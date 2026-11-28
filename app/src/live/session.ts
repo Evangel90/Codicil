@@ -12,6 +12,7 @@ import { ARWEAVE_SANDBOX, arweaveSandboxStore } from './arweave.js';
 import { connectLace, type LaceWallet } from './lace.js';
 import { LiveHost } from './live-chain.js';
 import { describeProblem, type Problem } from './problems.js';
+import { loadProofServerChoice, resolveProofServer, saveProofServerChoice, type ProofServerChoice } from './proof-server.js';
 import { browserStorage } from './records.js';
 import { LiveStore, type LiveSnapshot } from './store.js';
 import { TEST_NETWORKS, type WalletAddress, type WalletBalances } from './wallet.js';
@@ -36,8 +37,10 @@ export interface Connection {
   network?: string;
   address?: WalletAddress;
   balances?: WalletBalances;
-  /** Where proofs are made, as the wallet reports it. */
+  /** Where proofs are made: the person's choice, or the wallet's. */
   proofServer?: string;
+  /** What the person chose (this computer unless they changed it). */
+  proofServerChoice: ProofServerChoice;
   /** False when the proof server did not answer the last time it was asked. */
   proofServerUp?: boolean;
   /** False when this copy of the app was built without proving keys. */
@@ -45,7 +48,7 @@ export interface Connection {
 }
 
 class Session {
-  private state: Connection = { status: 'idle' };
+  private state: Connection = { status: 'idle', proofServerChoice: loadProofServerChoice() };
   private listeners = new Set<() => void>();
   private wallet?: LaceWallet;
   private host?: LiveHost;
@@ -72,6 +75,7 @@ class Session {
       const wallet = await connectLace({ networks: TEST_NETWORKS, prefer });
       const host = await LiveHost.connect({
         wallet,
+        proofServerUri: resolveProofServer(this.state.proofServerChoice, (await wallet.services()).proofServerUri),
         allowedNetworks: TEST_NETWORKS,
         artifactsUrl: `${window.location.origin}/zk/codicil_vault`,
         artifactCache: browserArtifactCache(),
@@ -105,8 +109,17 @@ class Session {
     this.wallet = undefined;
     this.host = undefined;
     live.detach();
-    this.state = { status: 'idle' };
+    this.state = { status: 'idle', proofServerChoice: this.state.proofServerChoice };
     this.listeners.forEach((fn) => fn());
+  }
+
+  /** Make proofs somewhere else from now on. Reconnects, so the next proof goes there. */
+  async useProofServer(choice: ProofServerChoice): Promise<void> {
+    saveProofServerChoice(choice);
+    const wasConnected = this.state.status === 'connected';
+    if (wasConnected) this.disconnect();
+    this.set({ proofServerChoice: choice, proofServerUp: undefined });
+    if (wasConnected) await this.connect();
   }
 
   /** Read balances again, and check the two things a transaction needs besides them. */
