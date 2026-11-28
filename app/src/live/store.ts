@@ -22,6 +22,7 @@ import { encodeUserAddress } from '@midnight-ntwrk/compact-runtime';
 import { Phase, pureCircuits, type HeirLeaf, type Ledger, type VaultConfig } from '@codicil/contracts/vault';
 import {
   addSlot,
+  BlobError,
   BoxError,
   boxKeyPair,
   boxSecretFromRoot,
@@ -35,9 +36,11 @@ import {
   encodeHeirLetter,
   guardianLeaf,
   guardianSecretFromRoot,
+  handOverArgs,
   heirKeyFromRoot,
   heirKeyFromScalar,
   isCurrentGuardian,
+  keeperCommitment,
   keyCommitment,
   keySaltFromRoot,
   lastRecoveryStart,
@@ -49,11 +52,25 @@ import {
   newRoot,
   newSalt,
   openBox,
+  openMessageText,
+  openSealedFile,
+  packFile,
   payoutFor,
+  piecesHandedOver,
+  pointerFromText,
+  pointerToText,
   recoveryCommitment,
   recoveryConfig,
   recoveryStatus,
+  registerProvesOwner,
   rpIdHash,
+  SEAL_SLOTS,
+  sealArgs,
+  sealedFingerprint,
+  sealedFromText,
+  sealedToText,
+  sealFile,
+  sealMessage,
   sealTo,
   timeoutOpensAt,
   VAULT_OPTIONS_OFF,
@@ -62,16 +79,21 @@ import {
   walletSecretFromSignature,
   walletSlotSecret,
   withPasskeyApproval,
+  type BlobStore,
   type CodicilPrivateState,
   type GuardianSet,
   type HeirKey,
+  type KeyPiece,
+  type PlainFile,
+  type SealedMessage,
   type Keyring,
   type RecoveryStatus,
   type SlotKind,
   type WebAuthnAssertion,
   type Will,
 } from '@codicil/sdk';
-import type { CallStage, DeploymentRecord, DeployStage, VaultChain, VaultHost } from '../chain/types.js';
+import type { CallStage, DeploymentRecord, DeployStage, RegisterChain, VaultChain, VaultHost } from '../chain/types.js';
+import { fmtBytes } from '../demo/files.js';
 import type { OwnerPasskey } from '../demo/passkey.js';
 import { newLocalId, toHex } from './codec.js';
 import { backupToText, lock as lockRecords, openWith, readBackup, readStored, storedToText, unlock as unlockRecords, type Locked } from './keyring.js';
@@ -80,8 +102,8 @@ import { describeProblem, InputProblem, type Problem } from './problems.js';
 import {
   decodeInvitation, decodeKit, decodeLetterBody, decodeReply, decodeSealedLetter, encodeInvitation, encodeKit, encodeLetterBody,
   encodeReply, encodeSealedLetter, importBackup, letterContext, mergeRecords, newInvitation, recordAddress, recoveryLabel,
-  type ActivityEntry, type GuardianRecord, type HeirRecord, type Invitation, type InvitedRecord, type LetterBody, type LiveTimers,
-  type OwnerRecord, type RecordStorage, type Reply, type SealedLetter, type VaultRecord,
+  type ActivityEntry, type GuardianRecord, type HeirRecord, type HeldPiece, type Invitation, type InvitedRecord, type LetterBody, type LiveTimers,
+  type OwnerRecord, type ReceivedMessage, type RecordStorage, type Reply, type SealedLetter, type SealedNote, type VaultRecord,
 } from './records.js';
 import { formatNight, networkName } from './wallet.js';
 
@@ -222,7 +244,7 @@ export function draftProblems(d: VaultDraft): string[] {
 
 // ─── What the screens show ──────────────────────────────────────────────────
 
-export type LiveStageId = 'prepare' | 'approve' | 'proof' | 'wallet' | 'record';
+export type LiveStageId = 'prepare' | 'approve' | 'upload' | 'proof' | 'wallet' | 'record';
 export interface LiveTxStage { id: LiveStageId; label: string; detail: string; skipped?: boolean; tag?: string }
 /** Shaped like the demo's `Tx`, so the same progress sheet draws it. */
 export interface LiveTx {
@@ -289,6 +311,55 @@ export interface OwnerView {
   vault?: VaultFacts;
   /** The recovery key: what replaces a lost passkey. Absent on vaults made before it was required. */
   recovery?: RecoveryView;
+  /** The seal register beside the vault, once the owner has added one. */
+  register?: RegisterView;
+  /** Messages and files sealed so far, newest first. */
+  sealed: SealedView[];
+  /** Who a message can be sealed for: heirs who made their own key. */
+  recipients: { id: string; backup: boolean; name: string }[];
+  /** Why nothing can be sealed right now, if so. */
+  sealProblem?: string;
+  /** The largest file that can be sealed here, in bytes, and how long it is kept. Absent when no file storage is set up. */
+  files?: { maxBytes: number; lasts: string };
+}
+
+export interface RegisterView {
+  /** `adding`: being deployed now. `interrupted`: started and not finished. `ready`: in use. */
+  state: 'adding' | 'interrupted' | 'ready';
+  address: string;
+  /** The register holds the vault's owner commitment, so readers can see it is the owner's. */
+  provesOwner?: boolean;
+  /** How many sealed texts it holds. */
+  seals?: number;
+}
+
+export interface SealedView {
+  id: string;
+  name: string;
+  at: number;
+  textChars?: number;
+  file?: { name: string; size: number };
+  letters: SealedNote['letters'];
+}
+
+/** A sealed message or file, as the heir it is for sees it. */
+export interface MessageView {
+  id: string;
+  at: number;
+  hasText: boolean;
+  hasFile: boolean;
+  /**
+   * `sealed`: the will is not released. `collecting`: released, waiting for
+   * guardians' pieces. `opening`: being opened now. `open`: opened here.
+   * `gone`: the file is no longer in storage. `problem`: it could not be opened.
+   */
+  state: 'sealed' | 'collecting' | 'opening' | 'open' | 'gone' | 'problem';
+  /** Pieces handed over so far, and how many it needs. */
+  have: number;
+  needed: number;
+  text?: string;
+  file?: PlainFile;
+  problem?: string;
 }
 
 export interface RecoveryView {
@@ -347,6 +418,7 @@ export interface HeirView {
   opensAt?: number;
   claimed?: HeirRecord['claimed'];
   vault?: VaultFacts;
+  messages: MessageView[];
 }
 
 export interface GuardianView {
@@ -359,6 +431,8 @@ export interface GuardianView {
   /** This guardian has voted in the current round. */
   voted?: boolean;
   vault?: VaultFacts;
+  /** Pieces of sealed keys held here: how many messages they belong to, how many pieces, how many are handed over. */
+  pieces: { messages: number; total: number; handed: number };
 }
 
 export type ActiveView = OwnerView | HeirView | GuardianView | InvitedView;
@@ -400,11 +474,17 @@ export interface LiveDeps {
   passkeys: PasskeySigner;
   /** The hostname passkeys are bound to. Defaults to the page's, or "localhost". */
   rpId?: string;
+  /** Where sealed files' encrypted bodies go, and the largest it takes. Without it, only words can be sealed. */
+  files?: { store: BlobStore; maxBytes: number };
 }
+
+/** The longest message sealed in a follow-up, in characters. */
+export const MESSAGE_MAX = 10_000;
 
 const STAGES: Record<LiveStageId, LiveTxStage> = {
   prepare: { id: 'prepare', label: 'Getting ready', detail: 'Reading the vault and checking your proof server.' },
   approve: { id: 'approve', label: 'Waiting for your passkey', detail: 'Confirm with Face ID, Touch ID or your device PIN. It signs this exact action and nothing else.' },
+  upload: { id: 'upload', label: 'Storing the sealed file', detail: 'The file is encrypted on this device first. Only the encrypted copy is uploaded to the test network\'s storage, which deletes files after about three days.' },
   proof: { id: 'proof', label: 'Making the proof', detail: 'Your proof server is proving that the vault\'s rules were followed, without revealing your secrets. This can take up to a minute.' },
   wallet: { id: 'wallet', label: 'Waiting for your wallet', detail: 'Approve the transaction in your wallet. It pays the network fee in DUST.' },
   record: { id: 'record', label: 'Waiting for the network', detail: 'The transaction is sent. A block usually includes it within half a minute.' },
@@ -524,6 +604,16 @@ export class LiveStore {
   private writing: Promise<void> = Promise.resolve();
   /** Keys rebuilt from the root, kept so a second's re-render does not redo them. */
   private derived = new Map<string, ReturnType<typeof inviteeKeys>>();
+  /** Seal registers read so far, by address, and how to stop watching them. */
+  private readonly registers = new Map<string, RegisterChain>();
+  private readonly registerOff = new Map<string, () => void>();
+  /** Messages opened here, by record and message. Kept in memory only. */
+  private readonly opened = new Map<string, { text?: string; file?: PlainFile; problem?: string; gone?: boolean; tried?: number }>();
+  private readonly opening = new Set<string>();
+  /** Guardians' records whose app has handed over by itself in this session. */
+  private readonly autoHanded = new Set<string>();
+  /** What the store is doing on its own: opening messages, handing over pieces. */
+  private background: Promise<void> = Promise.resolve();
 
   constructor(private readonly deps: LiveDeps) {
     const text = deps.storage.load();
@@ -654,6 +744,8 @@ export class LiveStore {
     this.records = [];
     this.passkey = undefined;
     this.derived.clear();
+    this.forgetRegisters();
+    this.opened.clear();
     for (const off of this.unsubscribe.values()) off();
     this.unsubscribe.clear();
     this.chains.clear();
@@ -758,6 +850,7 @@ export class LiveStore {
   }
 
   detach() {
+    this.forgetRegisters();
     for (const off of this.unsubscribe.values()) off();
     this.unsubscribe.clear();
     this.chains.clear();
@@ -786,6 +879,7 @@ export class LiveStore {
   async open(id: string | undefined = this.activeId): Promise<void> {
     const r = this.record(id);
     const address = r && recordAddress(r);
+    if (r && this.chains.has(r.id)) this.react(r.id);
     if (!r || !this.host || !address || this.chains.has(r.id)) return;
     if (r.role === 'owner' && !r.deployment?.complete) return;
     if (r.network !== this.host.networkId) {
@@ -801,12 +895,56 @@ export class LiveStore {
     try {
       const chain = await this.host.openVault(address);
       this.chains.set(r.id, chain);
-      this.unsubscribe.set(r.id, chain.subscribe(() => this.emit()));
+      this.unsubscribe.set(r.id, chain.subscribe(() => { this.emit(); this.react(r.id); }));
       this.load = { state: 'ready' };
     } catch (e) {
       this.load = { state: 'error', problem: describeProblem(e, this.problemContext()) };
     }
     this.emit();
+    this.react(r.id);
+  }
+
+  /**
+   * What an app does by itself once the vault has released: a guardian's
+   * hands over every piece it holds, an heir's opens what was sealed for them.
+   * Only for the vault on screen, as a person opening the app would see it.
+   */
+  private react(id: string) {
+    if (id !== this.activeId || !this.root) return;
+    const r = this.record(id);
+    const chain = this.chains.get(id);
+    if (!r || !chain || chain.ledger.phase !== Phase.released) return;
+    if (r.role === 'guardian' && r.pieces?.some((p) => !p.handedOver)) this.track(this.autoHandOver(id));
+    if (r.role === 'heir' && r.messages?.length) this.track(this.openMessages(id));
+  }
+
+  private track(work: Promise<unknown>) {
+    this.background = this.background.then(() => work).then(() => undefined, (e: unknown) => { console.warn('[codicil live]', e); });
+  }
+
+  /** Resolves once what the store started by itself has finished. */
+  idle(): Promise<void> {
+    return this.background;
+  }
+
+  private forgetRegisters() {
+    for (const off of this.registerOff.values()) off();
+    this.registerOff.clear();
+    this.registers.clear();
+  }
+
+  /** A seal register, read from the chain once and then watched. */
+  private async registerAt(address: string, vault: string): Promise<RegisterChain> {
+    const known = this.registers.get(address);
+    if (known) return known;
+    if (!this.host?.openRegister) throw new InputProblem('this connection cannot read a seal register');
+    const register = await this.host.openRegister(address, vault);
+    this.registers.set(address, register);
+    this.registerOff.set(address, register.subscribe(() => {
+      this.emit();
+      if (this.activeId) this.react(this.activeId);
+    }));
+    return register;
   }
 
   // ─── Creating a vault ─────────────────────────────────────────────────────
@@ -995,7 +1133,7 @@ export class LiveStore {
   private async run(
     title: string,
     stageIds: LiveStageId[],
-    body: (chain: VaultChain, stage: (id: LiveStageId) => void) => Promise<string>,
+    body: (chain: VaultChain, stage: (id: LiveStageId, detail?: string) => void) => Promise<string>,
     explain?: (code: string, l: Ledger) => string | undefined,
   ): Promise<boolean> {
     const id = this.activeId;
@@ -1052,6 +1190,8 @@ export class LiveStore {
       return false;
     } finally {
       off?.();
+      // A transaction that ended can be what an app was waiting for: the release, for a guardian.
+      if (id) this.react(id);
     }
   }
 
@@ -1261,6 +1401,341 @@ export class LiveStore {
       : undefined));
   }
 
+  // ─── Sealed messages and files ────────────────────────────────────────────
+  // docs/DECISIONS.md D20, D21, D22. A message is sealed on the owner's
+  // device. The heir gets the sealed text (or a pointer to the file) in a
+  // follow-up only they can open; each guardian gets their pieces of its key
+  // the same way. The register beside the vault holds a fingerprint of each
+  // sealed text and a commitment to each piece, and after the release it
+  // takes the guardians' pieces and publishes them. Nothing on the chain says
+  // who a message is for.
+
+  /** The register's keeper secret: rebuilt from the owner's root, never stored. */
+  private keeperSecret(r: OwnerRecord): Uint8Array {
+    return deriveFromRoot(this.rootFor(r), `keeper:${r.id}`);
+  }
+
+  /**
+   * Add a seal register beside the vault, or finish adding one: deploy it
+   * (resumable like the vault), then prove in zero knowledge that it is the
+   * owner's, so a reader can tell it from a register anyone else could make.
+   */
+  addRegister(): Promise<boolean> {
+    const r = this.record();
+    if (r?.role !== 'owner') return Promise.resolve(false);
+    return this.run(r.register ? 'Finishing the seal register' : 'Adding a seal register', ['prepare', 'proof', 'wallet', 'record'], async (chain, stage) => {
+      const host = this.host!;
+      if (!host.createRegister) throw new InputProblem('this connection cannot add a seal register');
+      const first = !r.register?.deployment.complete;
+      if (first && chain.ledger.phase === Phase.released) {
+        throw new InputProblem('the will has been released, so a register added now could hold nothing. Nothing was sent');
+      }
+      let rec = this.record(r.id) as OwnerRecord;
+      const keeperSecret = this.keeperSecret(rec);
+      if (first) stage('proof', 'Creating the register. It names this vault as the one it asks, and holds a fingerprint of your secret for sealing, not the secret itself.');
+      const register = await host.createRegister(chain.address, keeperCommitment(keeperSecret), {
+        resume: rec.register?.deployment,
+        onRecord: (d) => {
+          rec = this.update<OwnerRecord>(r.id, { register: { ...rec.register, deployment: d } });
+          this.emit();
+          return this.saved();
+        },
+      });
+      this.registers.set(register.address, register);
+      if (first) this.note(r.id, 'Seal register added beside the vault', 'public', rec.register?.deployment.deployTxHash);
+      if (!registerProvesOwner(chain.ledger, register.ledger)) {
+        stage('proof', 'Proving the register is yours: your browser shows it knows the key behind the vault\'s owner fingerprint, without revealing the key.');
+        const out = await register.call('provePasskeyOwner', { keeperSecret, passkey: { pk: rec.passkey.pk, salt: rec.ownerSalt } });
+        this.note(r.id, 'Proved the seal register is yours', 'public', out.receipt?.txHash);
+      }
+      this.update<OwnerRecord>(r.id, { register: { deployment: rec.register!.deployment, provedOwner: registerProvesOwner(chain.ledger, register.ledger) } });
+      return 'The seal register is ready. You can now seal a message or a file for an heir. Anyone can see that this vault has a register and that it is yours, and nothing about who a message is for.';
+    });
+  }
+
+  /** The people a message can be sealed for: heirs and backups who made their own key, so it can be sealed to them. */
+  private recipientsOf(r: OwnerRecord): { id: string; backup: boolean; name: string }[] {
+    return r.heirs.flatMap((h) => [
+      ...(h.invitee ? [{ id: h.id, backup: false, name: h.name }] : []),
+      ...(h.backup?.invitee ? [{ id: h.id, backup: true, name: h.backup.name }] : []),
+    ]);
+  }
+
+  /** Why nothing can be sealed in this vault right now, or undefined. */
+  private sealProblemOf(r: OwnerRecord, l: Ledger | undefined): string | undefined {
+    if (!r.register?.deployment.complete) return 'Add a seal register first.';
+    if (l?.phase === Phase.released) return 'The will has been released. Nothing new can be sealed.';
+    if (r.guardians.length === 0) return 'A sealed message needs guardians: they hold the pieces of its key until the release. This vault has none.';
+    const without = r.guardians.filter((g) => !g.invitee).map((g) => g.name);
+    if (without.length > 0) return `Each guardian needs to have made their own keys, so their pieces can be sealed to them. ${without.join(', ')} did not.`;
+    if (r.guardians.length > SEAL_SLOTS) return `The register takes pieces for at most ${SEAL_SLOTS} guardians, and this vault has ${r.guardians.length}.`;
+    if (this.recipientsOf(r).length === 0) return 'A message can only be sealed for an heir who made their own key. None of yours did.';
+    return undefined;
+  }
+
+  /**
+   * Seal words, a file, or both, for one heir. Each is sealed on this device
+   * under its own key; a file's encrypted body goes to the test network's
+   * storage. The register records a fingerprint of each and a commitment to
+   * every guardian's piece. What the heir and each guardian are to receive is
+   * returned as follow-ups, each sealed to that person alone.
+   */
+  sealFor(o: { heirId: string; backup?: boolean; text?: string; file?: PlainFile }): Promise<boolean> {
+    const r = this.record();
+    if (r?.role !== 'owner') return Promise.resolve(false);
+    const text = o.text?.trim() ? o.text : undefined;
+    const h = r.heirs.find((x) => x.id === o.heirId);
+    const who = o.backup ? h?.backup : h;
+    const what = o.file ? (text ? 'a message and a file' : 'a file') : 'a message';
+    return this.run(`Sealing ${what} for ${who?.name ?? 'an heir'}`, [...(o.file ? ['prepare', 'upload'] as const : ['prepare'] as const), 'proof', 'wallet', 'record'], async (chain, stage) => {
+      const rec = this.record(r.id) as OwnerRecord;
+      const why = this.sealProblemOf(rec, chain.ledger);
+      if (why) throw new InputProblem(why);
+      if (!who) throw new InputProblem('that person is not in this will');
+      if (!who.invitee) throw new InputProblem(`${who.name} did not make their own key, so nothing can be sealed to them`);
+      if (!text && !o.file) throw new InputProblem('write something, or attach a file');
+      if (text && text.length > MESSAGE_MAX) throw new InputProblem(`that is ${text.length.toLocaleString()} characters. A sealed message can be up to ${MESSAGE_MAX.toLocaleString()}`);
+      const files = this.deps.files;
+      if (o.file) {
+        if (!files) throw new InputProblem('this app has no file storage set up, so only words can be sealed');
+        if (o.file.bytes.length === 0) throw new InputProblem('that file is empty');
+        const size = o.file.bytes.length > files.maxBytes ? o.file.bytes.length : packFile(o.file).length + 16;
+        if (size > files.maxBytes) {
+          throw new InputProblem(`that file is ${fmtBytes(size)} once sealed. The test network's free storage takes files up to ${fmtBytes(files.maxBytes)}, so it cannot be sealed here. Choose a smaller file`);
+        }
+      }
+      const register = await this.registerAt(rec.register!.deployment.address, chain.address);
+      const vault = chain.address;
+      const count = rec.guardians.length;
+      const needed = rec.threshold;
+      const parts: { sealed: SealedMessage; pieces: KeyPiece[] }[] = [];
+      let wordsText: string | undefined;
+      let pointerText: string | undefined;
+      if (text) {
+        const made = await sealMessage({ vault, message: text, pieces: count, needed });
+        parts.push(made);
+        wordsText = sealedToText(made.sealed);
+      }
+      if (o.file) {
+        stage('upload');
+        const made = await sealFile({ vault, file: o.file, pieces: count, needed, store: files!.store });
+        parts.push({ sealed: made.sealed, pieces: made.pieces });
+        pointerText = pointerToText(made.pointer);
+      }
+      const keeperSecret = this.keeperSecret(rec);
+      const txs: (string | undefined)[] = [];
+      for (const [i, part] of parts.entries()) {
+        stage('proof', parts.length > 1
+          ? `Recording the ${i === 0 ? 'words' : 'file'} on the register (${i + 1} of 2): a fingerprint, and a commitment to each guardian's piece. Nothing that says who it is for.`
+          : 'Recording it on the register: a fingerprint, and a commitment to each guardian\'s piece. Nothing that says who it is for.');
+        const out = await register.call('seal', { keeperSecret }, ...sealArgs(part.sealed, part.pieces, chain.now));
+        txs.push(out.receipt?.txHash);
+      }
+      const id = newLocalId();
+      const common = { network: rec.network, ownerName: rec.ownerName, id, vault, register: register.address };
+      const letters: SealedNote['letters'] = [];
+      const forHeir = await sealTo(who.invitee.boxPublicKey, encodeLetterBody({
+        kind: 'message', ...common, ...(wordsText ? { text: wordsText } : {}), ...(pointerText ? { file: pointerText } : {}),
+      }), letterContext(who.invitee.inviteId));
+      letters.push({ to: 'heir', id: o.heirId, name: who.name, text: encodeSealedLetter({ kind: 'letter', inviteId: who.invitee.inviteId, box: forHeir }) });
+      for (const [g, guardian] of rec.guardians.entries()) {
+        const pieces = parts.map((part) => ({ fingerprint: sealedFingerprint(part.sealed), x: part.pieces[g].x, y: part.pieces[g].y }));
+        const box = await sealTo(guardian.invitee!.boxPublicKey, encodeLetterBody({ kind: 'pieces', ...common, pieces }), letterContext(guardian.invitee!.inviteId));
+        letters.push({ to: 'guardian', id: guardian.id, name: guardian.name, text: encodeSealedLetter({ kind: 'letter', inviteId: guardian.invitee!.inviteId, box }) });
+      }
+      const note: SealedNote = {
+        id, heirId: o.heirId, backup: !!o.backup, name: who.name, at: chain.now,
+        ...(text ? { textChars: text.length } : {}),
+        ...(o.file ? { file: { name: o.file.name, size: o.file.bytes.length } } : {}),
+        fingerprints: parts.map((part) => toHex(sealedFingerprint(part.sealed))),
+        letters,
+      };
+      this.update<OwnerRecord>(rec.id, { sealed: [note, ...(rec.sealed ?? [])] });
+      this.note(rec.id, `Sealed ${what}. The register holds ${parts.length === 1 ? 'its fingerprint' : 'their fingerprints'}`, 'public', txs[txs.length - 1]);
+      return `Sealed for ${who.name}. Send ${who.name} their follow-up, and each guardian theirs: they are listed under the message. Each opens only for its person.`;
+    }, (code) => (code === 'vault released'
+      ? 'The will has been released, and the register takes nothing new after that. Nothing was recorded.'
+      : code === 'not the keeper'
+        ? 'This register was not made by this vault\'s records, so it will not take a seal from here. Nothing was recorded.'
+        : undefined));
+  }
+
+  // ─── Sealed messages: the heir ────────────────────────────────────────────
+
+  /**
+   * Open every message sealed for this heir that can be opened now: once the
+   * will is released and enough guardians have handed their pieces to the
+   * register. Collects the pieces from the register's public ledger, fetches a
+   * file's body and checks it, rebuilds the key and opens it, all here.
+   */
+  async openMessages(id: string | undefined = this.activeId): Promise<void> {
+    const r = this.record(id);
+    if (r?.role !== 'heir' || !r.messages?.length) return;
+    const chain = this.chains.get(r.id);
+    if (!chain || chain.ledger.phase !== Phase.released) return;
+    for (const m of r.messages) {
+      const key = `${r.id}:${m.id}`;
+      const before = this.opened.get(key);
+      if (before && (before.text !== undefined || before.file || before.gone) || this.opening.has(key)) continue;
+      this.opening.add(key);
+      try {
+        const register = await this.registerAt(m.register, m.vault);
+        const parts = this.partsOf(m);
+        const have = Math.min(...parts.map((p) => piecesHandedOver(register.ledger, p.fingerprint).length));
+        const needed = parts[0].needed;
+        // Wait for enough pieces; try again after a problem only once more pieces are in.
+        if (have < needed || (before?.problem && (before.tried ?? 0) >= have)) continue;
+        this.emit();
+        const out: { text?: string; file?: PlainFile } = {};
+        for (const p of parts) {
+          const pieces = piecesHandedOver(register.ledger, p.fingerprint);
+          if (p.kind === 'text') out.text = await openMessageText(p.sealed!, pieces);
+          else out.file = await openSealedFile(p.pointer!, pieces, this.deps.files ? [this.deps.files.store] : []);
+        }
+        this.opened.set(key, out);
+        this.note(r.id, `Opened ${out.file ? (out.text !== undefined ? 'a sealed message and a file' : 'a sealed file') : 'a sealed message'} from ${r.ownerName}`, 'released');
+      } catch (e) {
+        if (e instanceof BlobError && e.problem === 'not found') this.opened.set(key, { gone: true, problem: e.message });
+        else this.opened.set(key, { problem: e instanceof Error ? e.message : String(e), tried: this.havePieces(m) });
+      } finally {
+        this.opening.delete(key);
+        this.emit();
+      }
+    }
+  }
+
+  private partsOf(m: ReceivedMessage) {
+    const parts: { kind: 'text' | 'file'; fingerprint: Uint8Array; needed: number; sealed?: SealedMessage; pointer?: ReturnType<typeof pointerFromText> }[] = [];
+    if (m.text) {
+      const sealed = sealedFromText(m.text);
+      parts.push({ kind: 'text', fingerprint: sealedFingerprint(sealed), needed: sealed.needed, sealed });
+    }
+    if (m.file) {
+      const pointer = pointerFromText(m.file);
+      parts.push({ kind: 'file', fingerprint: pointer.fingerprint, needed: pointer.needed, pointer });
+    }
+    return parts;
+  }
+
+  /** Pieces on the register for a message so far: the fewest of its parts. */
+  private havePieces(m: ReceivedMessage): number {
+    const l = this.registers.get(m.register)?.ledger;
+    if (!l) return 0;
+    return Math.min(...this.partsOf(m).map((p) => piecesHandedOver(l, p.fingerprint).length));
+  }
+
+  private messageViews(r: HeirRecord, released: boolean): MessageView[] {
+    return (r.messages ?? []).map((m) => {
+      const parts = this.partsOf(m);
+      const needed = parts[0]?.needed ?? 0;
+      const have = this.havePieces(m);
+      const key = `${r.id}:${m.id}`;
+      const o = this.opened.get(key);
+      const state: MessageView['state'] = !released ? 'sealed'
+        : this.opening.has(key) && have >= needed ? 'opening'
+        : o?.gone ? 'gone'
+        : o && (o.text !== undefined || o.file) ? 'open'
+        : o?.problem ? 'problem'
+        : have >= needed ? 'opening' : 'collecting';
+      return {
+        id: m.id, at: m.at, hasText: !!m.text, hasFile: !!m.file, state, have: Math.min(have, needed), needed,
+        ...(o?.text !== undefined ? { text: o.text } : {}), ...(o?.file ? { file: o.file } : {}), ...(o?.problem ? { problem: o.problem } : {}),
+      };
+    });
+  }
+
+  // ─── Sealed messages: a guardian ──────────────────────────────────────────
+
+  /** Hand over every piece this guardian still holds, once per session, when the will is released. */
+  autoHandOver(id: string | undefined = this.activeId): Promise<boolean> {
+    const r = id ? this.record(id) : undefined;
+    if (r?.role !== 'guardian' || !r.pieces?.some((p) => !p.handedOver) || this.autoHanded.has(r.id)) return Promise.resolve(false);
+    if (r.id !== this.activeId || this.tx?.status === 'running') return Promise.resolve(false);
+    if (this.chains.get(r.id)?.ledger.phase !== Phase.released) return Promise.resolve(false);
+    this.autoHanded.add(r.id);
+    return this.handOver();
+  }
+
+  /**
+   * Send this guardian's pieces to the register, one transaction each. The
+   * register asks the vault first and refuses before the release; it checks
+   * each piece against the commitment made when the message was sealed.
+   */
+  handOver(): Promise<boolean> {
+    const r = this.record();
+    if (r?.role !== 'guardian') return Promise.resolve(false);
+    return this.run('Handing over your pieces', ['prepare', 'proof', 'wallet', 'record'], async (chain, stage) => {
+      if (chain.ledger.phase !== Phase.released) {
+        throw new InputProblem(`${r.ownerName}'s will has not been released, so the register would refuse your pieces. They stay with you, and your app hands them over by itself after the release. Nothing was sent`);
+      }
+      const todo = ((this.record(r.id) as GuardianRecord).pieces ?? []).filter((p) => !p.handedOver);
+      if (todo.length === 0) return 'You have no pieces left to hand over.';
+      let sent = 0;
+      let already = 0;
+      for (const [i, p] of todo.entries()) {
+        const register = await this.registerAt(p.register, p.vault);
+        await register.refresh();
+        if (piecesHandedOver(register.ledger, p.fingerprint).some((q) => q.x === p.x)) {
+          this.markHanded(r.id, p, { at: chain.now });
+          already++;
+          continue;
+        }
+        stage('proof', `Handing over piece ${i + 1} of ${todo.length}. The register asks the vault whether it has released, checks the piece, and publishes it.`);
+        const out = await register.call('handOver', {}, ...handOverArgs(p.fingerprint, { x: p.x, y: p.y }));
+        this.markHanded(r.id, p, { at: chain.now, txHash: out.receipt?.txHash });
+        sent++;
+      }
+      if (sent > 0) this.note(r.id, `Handed over ${sent} ${sent === 1 ? 'piece' : 'pieces'} of sealed keys`, 'released');
+      return sent > 0
+        ? `You handed over ${sent} ${sent === 1 ? 'piece' : 'pieces'}. The register checked each one and published it. Only the person a message is for can open it with them.${already ? ` ${already} more ${already === 1 ? 'was' : 'were'} already there.` : ''}`
+        : 'Your pieces were already on the register. There is nothing more to do.';
+    }, (code) => (code === 'vault not released'
+      ? 'The register asked the vault, and the vault said it has not released. Your piece stays with you. Nothing was published.'
+      : code === 'no such seal'
+        ? `${r.ownerName} took this message back, so the register takes no piece for it.`
+        : code === 'not a genuine piece'
+          ? 'The register checked this piece against the commitments made when the message was sealed, and it matches none of them. Ask the owner\'s family to tell the owner\'s other guardians.'
+          : undefined));
+  }
+
+  private markHanded(id: string, piece: HeldPiece, handedOver: HeldPiece['handedOver']) {
+    const r = this.record(id) as GuardianRecord;
+    this.update<GuardianRecord>(id, {
+      pieces: (r.pieces ?? []).map((p) => (p.x === piece.x && sameBytes(p.fingerprint, piece.fingerprint) ? { ...p, handedOver } : p)),
+    });
+  }
+
+  /** A follow-up for someone who already answered an invitation: a sealed message, or a guardian's pieces. */
+  private takeFollowUp(r: HeirRecord | GuardianRecord | InvitedRecord, body: Extract<LetterBody, { kind: 'message' | 'pieces' }>): string {
+    this.checkNetwork(body.network);
+    const role = r.role === 'invited' ? r.invitedAs : r.role;
+    const address = r.role === 'invited' ? undefined : r.address;
+    if (address && address !== body.vault) throw new InputProblem('this follow-up is for a different vault than the one this invitation is for. Ask the owner to send it again');
+    if (body.kind === 'message') {
+      if (role !== 'heir') throw new InputProblem('this follow-up is a sealed message for an heir, and you are a guardian here. Ask the owner to send it again');
+      // Read now, so a damaged follow-up is refused at once rather than after the release.
+      if (body.text && sealedFromText(body.text).vault !== body.vault) throw new InputProblem('this sealed message belongs to another vault');
+      if (body.file && pointerFromText(body.file).vault !== body.vault) throw new InputProblem('this sealed file belongs to another vault');
+      const messages = (r as HeirRecord | InvitedRecord).messages ?? [];
+      if (!messages.some((m) => m.id === body.id)) {
+        const m: ReceivedMessage = { id: body.id, vault: body.vault, register: body.register, at: this.now, ...(body.text ? { text: body.text } : {}), ...(body.file ? { file: body.file } : {}) };
+        this.update<HeirRecord | InvitedRecord>(r.id, { messages: [m, ...messages] });
+        this.note(r.id, `A sealed ${body.file ? 'file' : 'message'} from ${body.ownerName} arrived`, 'plain');
+      }
+    } else {
+      if (role !== 'guardian') throw new InputProblem('this follow-up holds a guardian\'s pieces, and you are an heir here. Ask the owner to send it again');
+      const pieces = (r as GuardianRecord | InvitedRecord).pieces ?? [];
+      const fresh = body.pieces.filter((p) => !pieces.some((q) => q.x === p.x && sameBytes(q.fingerprint, p.fingerprint)));
+      if (fresh.length > 0) {
+        this.update<GuardianRecord | InvitedRecord>(r.id, {
+          pieces: [...pieces, ...fresh.map((p) => ({ message: body.id, vault: body.vault, register: body.register, fingerprint: p.fingerprint, x: p.x, y: p.y }))],
+        });
+        this.note(r.id, `Pieces of a sealed message from ${body.ownerName} arrived`, 'plain');
+      }
+    }
+    return r.id;
+  }
+
   // ─── Invitations: the owner ───────────────────────────────────────────────
 
   /**
@@ -1419,6 +1894,12 @@ export class LiveStore {
       if (e instanceof BoxError) throw new InputProblem('this letter is not for you, or it was changed on the way. Ask the owner to send it again');
       throw e;
     }
+    if (body.kind === 'message' || body.kind === 'pieces') {
+      const id = this.takeFollowUp(r, body);
+      await this.saved();
+      await this.select(id);
+      return id;
+    }
     this.checkNetwork(body.network);
     const common = { id: r.id, network: body.network, name: r.name, ownerName: body.ownerName, inviteId: r.inviteId, activity: r.activity, ...(r.root ? { root: r.root } : {}) };
     let next: VaultRecord;
@@ -1428,12 +1909,20 @@ export class LiveStore {
       if (!sameBytes(letter.leaf.heirKeyCommit, mine) && !sameBytes(letter.leaf.backupKeyCommit, mine)) {
         throw new InputProblem('this letter is for you, but the will it carries does not name your key. Ask the owner to paste your reply again and send a new letter');
       }
-      next = { ...common, role: 'heir', address: letter.vault, letter: body.letter, backup: sameBytes(letter.leaf.backupKeyCommit, mine), ...(r.role === 'heir' && r.claimed ? { claimed: r.claimed } : {}) };
+      next = {
+        ...common, role: 'heir', address: letter.vault, letter: body.letter, backup: sameBytes(letter.leaf.backupKeyCommit, mine),
+        ...(r.role === 'heir' && r.claimed ? { claimed: r.claimed } : {}),
+        ...((r.role === 'heir' || r.role === 'invited') && r.messages ? { messages: r.messages.filter((m) => m.vault === letter.vault) } : {}),
+      };
     } else {
       if (!sameBytes(body.path.leaf, guardianLeaf(k.guardianSecret))) {
         throw new InputProblem('this letter is for you, but it does not carry your guardian proof. Ask the owner to send it again');
       }
-      next = { ...common, role: 'guardian', address: body.address, path: body.path, ...(r.role === 'guardian' && r.votedRound !== undefined ? { votedRound: r.votedRound } : {}) };
+      next = {
+        ...common, role: 'guardian', address: body.address, path: body.path,
+        ...(r.role === 'guardian' && r.votedRound !== undefined ? { votedRound: r.votedRound } : {}),
+        ...((r.role === 'guardian' || r.role === 'invited') && r.pieces ? { pieces: r.pieces.filter((p) => p.vault === body.address) } : {}),
+      };
     }
     this.records = this.records.map((x) => (x.id === r.id ? next : x));
     this.unsubscribe.get(r.id)?.();
@@ -1577,6 +2066,16 @@ export class LiveStore {
         threshold: r.threshold, firstDeadline: r.firstDeadline, lastCheckIn: r.lastCheckIn,
         checkIn: vault && (now < vault.deadline ? 'onTime' : now < vault.switchOpensAt ? 'grace' : 'expired'),
         activity: r.activity, deployment: r.deployment, vault, recovery,
+        register: r.register && {
+          state: r.register.deployment.complete ? 'ready' : this.tx?.status === 'running' ? 'adding' : 'interrupted',
+          address: r.register.deployment.address,
+          provesOwner: l && this.registers.get(r.register.deployment.address) ? registerProvesOwner(l, this.registers.get(r.register.deployment.address)!.ledger) : r.register.provedOwner,
+          seals: this.registers.get(r.register.deployment.address) ? Number(this.registers.get(r.register.deployment.address)!.ledger.seals.size()) : undefined,
+        },
+        sealed: (r.sealed ?? []).map((n) => ({ id: n.id, name: n.name, at: n.at, textChars: n.textChars, file: n.file, letters: n.letters })),
+        recipients: this.recipientsOf(r),
+        sealProblem: this.sealProblemOf(r, l),
+        files: this.deps.files && { maxBytes: this.deps.files.maxBytes, lasts: this.deps.files.store.lasts },
       };
     }
     if (r.role === 'invited') {
@@ -1589,12 +2088,18 @@ export class LiveStore {
         role: 'guardian', id: r.id, name: r.name, ownerName: r.ownerName, vault,
         current: l && isCurrentGuardian({ secret, path: r.path }, l.guardianRoot),
         voted: l && l.guardianNullifiers.member(pureCircuits.guardianNullifier(vaultId(r.address), secret, l.guardianRound)),
+        pieces: {
+          messages: new Set((r.pieces ?? []).map((p) => p.message)).size,
+          total: r.pieces?.length ?? 0,
+          handed: (r.pieces ?? []).filter((p) => p.handedOver).length,
+        },
       };
     }
     const letter = decodeHeirLetter(r.letter);
     const base: HeirView = {
       role: 'heir', id: r.id, name: r.name, ownerName: r.ownerName, backup: r.backup,
       shareBps: letter.leaf.shareBps, unlockAt: Number(letter.leaf.unlockAt), claimed: r.claimed, vault,
+      messages: this.messageViews(r, chain?.ledger.phase === Phase.released),
     };
     const l = chain?.ledger;
     if (!l || !vault) return base;

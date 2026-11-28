@@ -209,6 +209,10 @@ export function describeProblem(e: unknown, ctx: ProblemContext = {}): Problem {
       detail, retry: true,
     };
   }
+  if (named(e, 'BlobError')) {
+    const m = e instanceof Error ? e.message : String(e);
+    return { kind: 'network', title: 'The file could not be stored', body: `${m}${/[.!?]$/.test(m) ? '' : '.'} Nothing was recorded on the chain.`, detail, retry: true };
+  }
   // A circuit's own refusal can sit a few causes deep once Midnight.js has wrapped it.
   const whole = new Error(chain.join(' | '));
   const contract = contractErrorCode(e) ?? contractErrorCode(whole);

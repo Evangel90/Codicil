@@ -12,6 +12,8 @@
 //                fingerprints of their keys and a public encryption key.
 //   letters      what the owner sends back once the vault exists (the heir
 //                letter, the guardian's proof), encrypted to that person.
+//   follow-ups   later letters, sealed the same way: a sealed message or
+//                file for an heir, and each guardian's pieces of its key.
 //   kits         the older way: the owner's device makes the person's keys and
 //                hands them over. Quicker, but the owner knows those keys.
 //   backups      all records in one file. Old files were locked with a
@@ -92,6 +94,55 @@ export interface PendingRecovery {
   startedAt: number;
 }
 
+/** A seal register the owner added beside the vault (docs/DECISIONS.md D21). */
+export interface RegisterRecord {
+  /** Like the vault's: saved before anything is sent, so an interrupted deployment can continue. */
+  deployment: DeploymentRecord;
+  /** The register holds the vault's owner commitment: readers can see it is the owner's. */
+  provedOwner?: boolean;
+}
+
+/** A message or file the owner sealed for one heir, and the follow-ups that carry it. */
+export interface SealedNote {
+  id: string;
+  /** Who it is for, in this record only. Nothing on the chain names them. */
+  heirId: string;
+  backup: boolean;
+  name: string;
+  at: number;
+  /** How long the words were, if there were any. The words themselves are not kept. */
+  textChars?: number;
+  file?: { name: string; size: number };
+  /** The fingerprints the register holds, as hex: one for the words, one for the file. */
+  fingerprints: string[];
+  /** What to send: one follow-up for the heir, one for each guardian. Each opens only for its person. */
+  letters: { to: 'heir' | 'guardian'; id: string; name: string; text: string }[];
+}
+
+/** What an heir holds for one sealed message: the sealed words, a pointer to the file, or both. */
+export interface ReceivedMessage {
+  id: string;
+  vault: string;
+  register: string;
+  /** `sealedToText`, when there are words. */
+  text?: string;
+  /** `pointerToText`, when there is a file. */
+  file?: string;
+  at: number;
+}
+
+/** A guardian's piece of one sealed key, to hand over through the register after the release. */
+export interface HeldPiece {
+  /** The message it belongs to. */
+  message: string;
+  vault: string;
+  register: string;
+  fingerprint: Uint8Array;
+  x: number;
+  y: Uint8Array;
+  handedOver?: { at: number; txHash?: string };
+}
+
 interface RecordBase {
   id: string;
   network: string;
@@ -125,6 +176,8 @@ export interface OwnerRecord extends RecordBase {
   /** How many recoveries have finished: picks which secret the vault's recovery key is now. */
   recoveryGeneration?: number;
   pendingRecovery?: PendingRecovery;
+  register?: RegisterRecord;
+  sealed?: SealedNote[];
   activity: ActivityEntry[];
 }
 
@@ -142,6 +195,8 @@ export interface HeirRecord extends RecordBase {
   /** True when this person is the backup for the entry, not its first heir. */
   backup: boolean;
   claimed?: { at: number; amount: bigint; to: string; txHash?: string };
+  /** Sealed messages and files for this person. */
+  messages?: ReceivedMessage[];
   /** What this person did from this browser. */
   activity?: ActivityEntry[];
 }
@@ -157,6 +212,8 @@ export interface GuardianRecord extends RecordBase {
   path: MerklePath;
   /** The round this guardian last voted in. */
   votedRound?: bigint;
+  /** Pieces of sealed keys this guardian holds. */
+  pieces?: HeldPiece[];
   /** What this person did from this browser. */
   activity?: ActivityEntry[];
 }
@@ -169,6 +226,9 @@ export interface InvitedRecord extends RecordBase {
   name: string;
   ownerName: string;
   backup: boolean;
+  /** Follow-ups that arrived before the letter: kept, and moved to the record the letter makes. */
+  messages?: ReceivedMessage[];
+  pieces?: HeldPiece[];
   activity?: ActivityEntry[];
 }
 
@@ -375,7 +435,11 @@ export interface SealedLetter {
 /** What is inside a sealed letter. */
 export type LetterBody =
   | { kind: 'heir'; network: string; ownerName: string; name: string; letter: string; backup: boolean }
-  | { kind: 'guardian'; network: string; ownerName: string; name: string; address: string; path: MerklePath };
+  | { kind: 'guardian'; network: string; ownerName: string; name: string; address: string; path: MerklePath }
+  /** A sealed message or file for an heir. */
+  | { kind: 'message'; network: string; ownerName: string; id: string; vault: string; register: string; text?: string; file?: string }
+  /** A guardian's pieces of one sealed message's keys. */
+  | { kind: 'pieces'; network: string; ownerName: string; id: string; vault: string; register: string; pieces: { fingerprint: Uint8Array; x: number; y: Uint8Array }[] };
 
 /** The context a letter is sealed in: a box made for one invitation does not open as another's. */
 export const letterContext = (inviteId: string): string => `codicil:letter:${inviteId}`;
@@ -457,6 +521,26 @@ export function decodeLetterBody(bytes: Uint8Array): LetterBody {
     if (typeof raw[k] !== 'string') throw missing('letter');
     return raw[k] as string;
   };
+  const hex64 = (k: string): string => {
+    const v = str(k);
+    if (!/^[0-9a-f]{64}$/.test(v)) throw missing('letter');
+    return v;
+  };
+  if (raw.kind === 'message') {
+    const text = raw.text === undefined ? undefined : str('text');
+    const file = raw.file === undefined ? undefined : str('file');
+    if (!text && !file) throw missing('letter');
+    return { kind: 'message', network: str('network'), ownerName: str('ownerName'), id: str('id'), vault: hex64('vault'), register: hex64('register'), ...(text ? { text } : {}), ...(file ? { file } : {}) };
+  }
+  if (raw.kind === 'pieces') {
+    const pieces = raw.pieces;
+    if (!Array.isArray(pieces) || pieces.length === 0 || !pieces.every((p: { fingerprint?: unknown; x?: unknown; y?: unknown }) =>
+      isBytes(p?.fingerprint, 32) && typeof p.x === 'number' && Number.isInteger(p.x) && p.x >= 1 && isBytes(p.y, 32))) throw missing('letter');
+    return {
+      kind: 'pieces', network: str('network'), ownerName: str('ownerName'), id: str('id'), vault: hex64('vault'), register: hex64('register'),
+      pieces: (pieces as { fingerprint: Uint8Array; x: number; y: Uint8Array }[]).map((p) => ({ fingerprint: p.fingerprint, x: p.x, y: p.y })),
+    };
+  }
   if (raw.kind === 'heir') {
     const letter = str('letter');
     try {
