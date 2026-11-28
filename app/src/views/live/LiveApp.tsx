@@ -6,7 +6,7 @@
 // demo stays at #/demo.
 
 import { useEffect, useRef, useState } from 'react';
-import { Brand, FACE_ID, Icon, ICONS, ThemeToggle, Toast, TxSheet } from '../../components/ui.js';
+import { Brand, FACE_ID, Icon, ICONS, Toast, TxSheet } from '../../components/ui.js';
 import { askPrf, createPasskeyWithPrf, NoPrf, passkeysHere } from '../../live/prf.js';
 import { live, session, useConnection, useLive, type Connection } from '../../live/session.js';
 import type { LiveSnapshot } from '../../live/store.js';
@@ -361,7 +361,6 @@ export function LiveApp() {
           <span className="hide-sm"><NetworkLine network={c.network} /></span>
           <a className="btn btn-ghost btn-sm hide-sm" href="#/demo">Guided demo</a>
           {connected && <button type="button" className="btn btn-ghost btn-sm" onClick={() => session.disconnect()}>Disconnect</button>}
-          <ThemeToggle />
         </div>
       </header>
       {connected && isOpen && <WalletBar c={c} s={s} onBackup={() => setBackup(true)} onNew={() => setAdding('menu')} />}

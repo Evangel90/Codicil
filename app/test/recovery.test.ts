@@ -18,7 +18,7 @@ import { commands, jumpsFor } from '../src/demo/commands.js';
 const DELAY = 3 * DAY;
 const s = () => demo.getSnapshot();
 const r = () => s().recovery;
-const ctx = { setTab: () => {}, reset: () => {}, toggleTheme: () => {}, downloadReminders: () => {} };
+const ctx = { setTab: () => {}, reset: () => {}, downloadReminders: () => {} };
 const labels = () => commands(s(), ctx).map((c) => c.label);
 const jumps = () => jumpsFor(s()).map((j) => j.label);
 

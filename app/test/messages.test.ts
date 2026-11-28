@@ -251,7 +251,7 @@ describe('the owner checking in', () => {
 });
 
 describe('the command palette', () => {
-  const ctx = { setTab: () => {}, reset: () => {}, toggleTheme: () => {}, downloadReminders: () => {} };
+  const ctx = { setTab: () => {}, reset: () => {}, downloadReminders: () => {} };
   const labels = (q: string) => filterCommands(commands(s(), ctx), q).map((c) => c.label);
 
   it('finds the screen by what people would call it', () => {

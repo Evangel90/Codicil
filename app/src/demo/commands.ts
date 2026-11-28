@@ -47,7 +47,6 @@ export interface Command {
 export interface CommandContext {
   setTab: (t: Tab) => void;
   reset: () => void;
-  toggleTheme: () => void;
   downloadReminders: () => void;
 }
 
@@ -180,7 +179,6 @@ export function commands(s: Snapshot, ctx: CommandContext): Command[] {
   out.push({ id: 'go:messages', label: 'Sealed messages', group: 'Go to', hint: s.messages.length ? `${s.messages.length} sealed` : undefined, keywords: 'message letter disclosure journalist secret recovery phrase documents pieces', run: () => ctx.setTab('messages') });
   out.push({ id: 'go:lens', label: 'Privacy Lens', group: 'Go to', keywords: 'ledger public private', run: () => ctx.setTab('lens') });
 
-  out.push({ id: 'theme', label: 'Switch theme', group: 'Demo', keywords: 'dark light appearance', run: ctx.toggleTheme });
   out.push({ id: 'reset', label: 'Reset the demo', group: 'Demo', keywords: 'start over new vault', run: ctx.reset });
   return out;
 }

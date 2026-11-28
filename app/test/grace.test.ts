@@ -14,7 +14,7 @@ import { commands, jumpsFor } from '../src/demo/commands.js';
 
 const GRACE = 3 * DAY;
 const s = () => demo.getSnapshot();
-const ctx = { setTab: () => {}, reset: () => {}, toggleTheme: () => {}, downloadReminders: () => {} };
+const ctx = { setTab: () => {}, reset: () => {}, downloadReminders: () => {} };
 const labels = () => commands(s(), ctx).map((c) => c.label);
 const jumps = () => jumpsFor(s()).map((j) => j.label);
 

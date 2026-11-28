@@ -13,7 +13,7 @@ import { nextUp, planSummary, settingsOpen } from '../src/demo/guide.js';
 import { commands } from '../src/demo/commands.js';
 
 const s = () => demo.getSnapshot();
-const ctx = { setTab: () => {}, reset: () => {}, toggleTheme: () => {}, downloadReminders: () => {} };
+const ctx = { setTab: () => {}, reset: () => {}, downloadReminders: () => {} };
 const labels = () => commands(s(), ctx).map((c) => c.label);
 const current = () => s().guardians.filter((g) => g.current).map((g) => g.name);
 const NAMES = new RegExp(GUARDIAN_POOL.map((g) => g.name.replace('.', '\\.')).join('|'));

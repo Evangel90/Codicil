@@ -306,7 +306,7 @@ describe('a public statement', () => {
 });
 
 describe('the command palette', () => {
-  const labels = (q: string) => filterCommands(commands(s(), { setTab: () => {}, reset: () => {}, toggleTheme: () => {}, downloadReminders: () => {} }), q).map((c) => c.label);
+  const labels = (q: string) => filterCommands(commands(s(), { setTab: () => {}, reset: () => {}, downloadReminders: () => {} }), q).map((c) => c.label);
 
   it('offers the next step of a disclosure once the vault has released', async () => {
     await seal('everyone', DISCLOSURE);

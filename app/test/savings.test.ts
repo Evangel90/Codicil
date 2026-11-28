@@ -183,7 +183,7 @@ describe('what to try on the savings screen', () => {
 
 describe('the savings commands in the palette', () => {
   const tabs: string[] = [];
-  const ctx = { setTab: (t: string) => { tabs.push(t); }, reset: () => {}, toggleTheme: () => {}, downloadReminders: () => {} };
+  const ctx = { setTab: (t: string) => { tabs.push(t); }, reset: () => {}, downloadReminders: () => {} };
   const settled = async () => { while (s().tx?.status === 'running') await new Promise((r) => setTimeout(r, 1)); };
   const withdraw = () => commands(s(), ctx).find((c) => c.id === 'withdraw');
 

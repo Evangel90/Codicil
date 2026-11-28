@@ -6,7 +6,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Phase } from '@codicil/contracts/vault';
 import { demo, type Toast as ToastT, type Tx } from '../demo/store.js';
-import { toggleTheme, useTheme } from '../theme.js';
 
 /** The Codicil mark: a seal ring with a keyhole. */
 export function Logo({ size = 24 }: { size?: number }) {
@@ -54,20 +53,6 @@ export const ICONS = {
   search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4',
   shield: 'M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6l7-3z',
 } as const;
-
-export function ThemeToggle() {
-  const theme = useTheme();
-  return (
-    <button
-      type="button"
-      className="icon-btn"
-      onClick={toggleTheme}
-      aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-    >
-      <Icon d={theme === 'dark' ? ICONS.sun : ICONS.moon} size={17} stroke={1.5} />
-    </button>
-  );
-}
 
 /** Words for each vault state, shown with a dot and a sentence, never colour alone. */
 export const PHASE = {

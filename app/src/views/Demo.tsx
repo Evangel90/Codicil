@@ -6,8 +6,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Phase } from '@codicil/contracts/vault';
-import { Brand, Icon, ICONS, Segmented, ThemeToggle, Toast, TxSheet } from '../components/ui.js';
-import { toggleTheme } from '../theme.js';
+import { Brand, Icon, ICONS, Segmented, Toast, TxSheet } from '../components/ui.js';
 import { jumpsFor, type CommandContext, type Tab } from '../demo/commands.js';
 import { calendarFile, downloadCalendar, remindersFor } from '../demo/ics.js';
 import { IS_MAC, Palette, usePaletteShortcut } from './Palette.js';
@@ -190,7 +189,6 @@ export function Demo() {
   const ctx = useMemo<CommandContext>(() => ({
     setTab,
     reset,
-    toggleTheme,
     downloadReminders: () => {
       const x = demo.getSnapshot();
       downloadCalendar(calendarFile(remindersFor(x.deadline, x.now), x.now, `${location.origin}/#/demo`));
@@ -211,7 +209,6 @@ export function Demo() {
               <span className="mono hide-sm" aria-hidden="true">{IS_MAC ? '⌘K' : 'Ctrl K'}</span>
             </button>
           )}
-          <ThemeToggle />
         </div>
       </header>
       {inApp && <DemoBar s={s} tab={tab} setTab={setTab} onReset={reset} />}

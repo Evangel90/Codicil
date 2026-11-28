@@ -144,7 +144,7 @@ describe('calendar reminders', () => {
 });
 
 describe('the command palette', () => {
-  const ctx = { setTab: () => {}, reset: () => {}, toggleTheme: () => {}, downloadReminders: () => {} };
+  const ctx = { setTab: () => {}, reset: () => {}, downloadReminders: () => {} };
   const settled = async () => {
     while (s().tx?.status === 'running') await new Promise((r) => setTimeout(r, 1));
     expect(s().tx?.status).toBe('done');

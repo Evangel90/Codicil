@@ -3,7 +3,6 @@
 
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { Landing } from './views/Landing.js';
-import { useTheme } from './theme.js';
 
 // The demo pulls in the contract runtime (WASM); load it only when opened.
 const Demo = lazy(() => import('./views/Demo.js').then((m) => ({ default: m.Demo })));
@@ -27,7 +26,6 @@ function Loading() {
 }
 
 export function App() {
-  const theme = useTheme();
   const [page, setPage] = useState(route);
   useEffect(() => {
     const onHash = () => { setPage(route()); window.scrollTo(0, 0); };
@@ -35,7 +33,7 @@ export function App() {
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
   return (
-    <div className="ox app-root" data-theme={theme}>
+    <div className="ox app-root">
       {page === 'demo' ? (
         <Suspense fallback={<Loading />}>
           <Demo />

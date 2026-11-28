@@ -8,7 +8,7 @@
 // enough pieces are on the ledger, the text itself, opened in this browser.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Brand, HashChip, ThemeToggle } from '../components/ui.js';
+import { Brand, HashChip } from '../components/ui.js';
 import { signal } from '../demo/guide.js';
 import { EXAMPLE } from '../live/example.js';
 import {
@@ -112,7 +112,6 @@ export function Reader() {
           <Brand />
           <span className="grow" />
           <span className="net hide-sm"><span className="dot tone-armed" aria-hidden="true" />Midnight Preview · read only</span>
-          <ThemeToggle />
         </div>
       </header>
       <main className="wrap reader" id="main">
