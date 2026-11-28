@@ -17,6 +17,9 @@
 .live-detail { word-break: break-word; }
 .live-kit { flex: 1 1 100%; padding: 4px 0 8px; }
 
+/* What a sealed message says, once it is opened here. */
+.sealed-text { margin: 0; padding: 14px 16px; border-left: 2px solid var(--o-line); background: var(--o-surface-2); border-radius: var(--o-r-xs); white-space: pre-wrap; overflow-wrap: anywhere; }
+
 .live-dialog { width: min(560px, calc(100% - 32px)); }
 .live-loading { min-height: 40vh; display: grid; place-content: center; gap: 16px; justify-items: center; }
 

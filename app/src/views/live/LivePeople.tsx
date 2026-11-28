@@ -11,6 +11,7 @@ import { walletReadiness } from '../../live/problems.js';
 import { live, session, type Connection } from '../../live/session.js';
 import { fmtWhen, span, type GuardianView, type HeirView, type InvitedView } from '../../live/store.js';
 import { formatNight, networkName } from '../../live/wallet.js';
+import { GuardianPieces, HeirSealed, PasteFollowUp } from './LiveSealed.js';
 import { AnyoneCan, CopyLine, PhaseLine, ProblemCard, ProofServerNote, shortAddress } from './parts.js';
 
 /**
@@ -162,6 +163,9 @@ export function LiveHeir({ me, now, busy, connection }: { me: HeirView; now: num
           </section>
         )}
 
+        <HeirSealed me={me} />
+        <PasteFollowUp owner={owner} />
+
         <p className="small muted heir-foot">
           <Icon d={ICONS.letter} size={14} />
           What you need to claim is saved in this browser, encrypted. Save a backup file as well: if this browser's data is
@@ -262,7 +266,7 @@ export function LiveGuardian({ me, busy, connection }: { me: GuardianView; busy:
             </div>
           ) : v.phase !== Phase.armed ? (
             <p className="lede">
-              {v.phase === Phase.pending ? `The switch has already started. ${owner} can cancel until ${fmtWhen(v.pendingUntil)}.` : 'The will has been released. There is nothing more for guardians to do.'}
+              {v.phase === Phase.pending ? `The switch has already started. ${owner} can cancel until ${fmtWhen(v.pendingUntil)}.` : (me.pieces.total > me.pieces.handed ? 'The will has been released. All that is left is to hand over the pieces you hold, below.' : 'The will has been released. There is nothing more for guardians to do.')}
             </p>
           ) : (
             <div className="btn-row">
@@ -272,6 +276,9 @@ export function LiveGuardian({ me, busy, connection }: { me: GuardianView; busy:
           )}
 
           <AnyoneCan vault={v} busy={blocked} who={owner} onStart={() => void live.startSwitch()} onRelease={() => void live.release()} />
+
+          <GuardianPieces me={me} busy={blocked} />
+          <PasteFollowUp owner={owner} />
         </div>
 
         <aside className="split-side stack-16">

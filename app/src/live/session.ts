@@ -8,6 +8,7 @@
 
 import { useSyncExternalStore } from 'react';
 import { approveWithPasskey } from '../demo/passkey.js';
+import { ARWEAVE_SANDBOX, arweaveSandboxStore } from './arweave.js';
 import { connectLace, type LaceWallet } from './lace.js';
 import { LiveHost } from './live-chain.js';
 import { describeProblem, type Problem } from './problems.js';
@@ -20,7 +21,11 @@ const LAST_NETWORK_KEY = 'codicil.network';
 /** Balances change as DUST generates and as transactions land. */
 const BALANCE_POLL_MS = 15_000;
 
-export const live = new LiveStore({ storage: browserStorage(), passkeys: { approve: approveWithPasskey } });
+/** Sealed files' encrypted bodies go to the ar.io sandbox: free up to 5 MiB, deleted after about three days. */
+export const live = new LiveStore({
+  storage: browserStorage(), passkeys: { approve: approveWithPasskey },
+  files: { store: arweaveSandboxStore(), maxBytes: ARWEAVE_SANDBOX.maxBytes },
+});
 export const useLive = (): LiveSnapshot => useSyncExternalStore(live.subscribe, live.getSnapshot);
 
 export interface Connection {

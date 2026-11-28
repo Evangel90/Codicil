@@ -14,6 +14,7 @@ import { walletReadiness } from '../../live/problems.js';
 import { live, session, type Connection } from '../../live/session.js';
 import { fmtWhen, span, type DeployProgress, type OwnerView } from '../../live/store.js';
 import { formatNight, networkName, parseNight } from '../../live/wallet.js';
+import { OwnerSealed } from './LiveSealed.js';
 import { AnyoneCan, CopyLine, downloadText, ProblemCard, ProofServerNote } from './parts.js';
 
 const STAGE_WORDS: Record<string, string> = {
@@ -359,6 +360,8 @@ export function LiveOwner({ me, now, busy, connection }: { me: OwnerView; now: n
             )}
 
             <Invitations me={me} />
+
+            <OwnerSealed me={me} busy={blocked} />
 
             <Recovery me={me} now={now} busy={blocked} />
 
