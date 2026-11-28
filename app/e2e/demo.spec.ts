@@ -40,8 +40,8 @@ async function finish(page: Page, expectText: RegExp) {
 test('landing page tells the story and opens the demo', async ({ page }) => {
   const errors = watchErrors(page);
   await page.goto('/');
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Decide what happens if you go silent.');
-  await page.getByRole('link', { name: /Try the guided demo/ }).first().click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Private, conditional release for value and secrets.');
+  await page.getByRole('link', { name: /Watch the guided demo/ }).first().click();
   // The demo opens on a choice of four stories; the will is the one set up by hand.
   await expect(page.getByRole('heading', { name: 'What do you want to see?' })).toBeVisible();
   await expect(page.getByRole('button', { name: /Seal a disclosure/ })).toBeVisible();

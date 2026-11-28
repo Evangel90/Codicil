@@ -7,8 +7,7 @@
 // people you name) and a flat ledger split into what is public and what is not.
 
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
-import { Brand, ThemeToggle } from '../components/ui.js';
-import { useTheme, type Theme } from '../theme.js';
+import { Brand } from '../components/ui.js';
 import '../landing.css';
 
 // ─── Point field ────────────────────────────────────────────────────────────
@@ -93,7 +92,7 @@ function shapes(N: number) {
 }
 
 interface Field {
-  draw: (p: { t: number; time: number; intro: number; light: boolean; narrow: boolean; dpr: number; mouse: [number, number]; view: number[]; dim: number }) => void;
+  draw: (p: { t: number; time: number; intro: number; narrow: boolean; dpr: number; mouse: [number, number]; view: number[]; dim: number }) => void;
   dispose: () => void;
 }
 
@@ -132,30 +131,24 @@ function createField(canvas: HTMLCanvasElement, narrow: boolean): Field | null {
   gl.disable(gl.DEPTH_TEST);
 
   return {
-    draw({ t, time, intro, light, narrow: nw, dpr, mouse, view, dim }) {
+    draw({ t, time, intro, narrow: nw, dpr, mouse, view, dim }) {
       const W = canvas.width, H = canvas.height;
       if (!W || !H || gl.isContextLost()) return;
       gl.viewport(0, 0, W, H);
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
-      // Additive light on dark; ordinary ink on paper.
-      if (light) gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); else gl.blendFunc(gl.ONE, gl.ONE);
+      gl.blendFunc(gl.ONE, gl.ONE);   // additive light on dark
       gl.useProgram(prog);
       gl.uniform1f(U.uT, t);
       gl.uniform1f(U.uTime, time);
       gl.uniform1f(U.uAspect, W / H);
       gl.uniform1f(U.uIntro, intro);
       gl.uniform1f(U.uPx, (nw ? 2.2 : 2.6) * dpr);
-      gl.uniform1f(U.uAlpha, dim * (light ? 0.75 : 0.62) * (1 - 0.6 * ss(4.5, 5.0, t) * (1 - ss(7.2, 7.8, t))));
+      gl.uniform1f(U.uAlpha, dim * 0.62 * (1 - 0.6 * ss(4.5, 5.0, t) * (1 - ss(7.2, 7.8, t))));
       gl.uniform2f(U.uMouse, mouse[0], mouse[1]);
       gl.uniform3f(U.uView, view[0], view[1], view[2]);
-      if (light) {
-        gl.uniform3f(U.uInk, 0.055, 0.05, 0.045); gl.uniform3f(U.uSig, 0.49, 0.36, 0.11);
-        gl.uniform3f(U.uPriv, 0.49, 0.36, 0.11); gl.uniform3f(U.uPub, 0.17, 0.35, 0.58);
-      } else {
-        gl.uniform3f(U.uInk, 0.95, 0.94, 0.92); gl.uniform3f(U.uSig, 0.9, 0.82, 0.66);
-        gl.uniform3f(U.uPriv, 0.9, 0.82, 0.66); gl.uniform3f(U.uPub, 0.64, 0.74, 0.87);
-      }
+      gl.uniform3f(U.uInk, 0.95, 0.94, 0.92); gl.uniform3f(U.uSig, 0.9, 0.82, 0.66);
+      gl.uniform3f(U.uPriv, 0.9, 0.82, 0.66); gl.uniform3f(U.uPub, 0.64, 0.74, 0.87);
       gl.drawArrays(gl.POINTS, 0, N);
     },
     dispose() {
@@ -207,74 +200,118 @@ function storyTime(anchors: HTMLElement[]): number {
 }
 
 // ─── Content ────────────────────────────────────────────────────────────────
-// Written for the person deciding whether to use it, not for someone studying
-// how it is built. The technical account lives in the docs the footer links to.
+// The page leads with what Codicil is (a private, conditional release on
+// Midnight), then what it is made of, then what it spares a Midnight user.
+// Inheritance is one use of the primitive, not the definition of it.
 
-/** Where "Create your will" goes. */
 const APP = '#/app';
 const DEMO = '#/demo';
 const REPO = 'https://github.com/Evangel90/Codicil';
 
-/** What people do today, and how each goes wrong. */
-const TODAY: [string, string][] = [
-  ['Keep it to yourself', 'If only you hold the keys, the letter or the files, they are gone the day you are. Nobody can recover them for the people who needed them.'],
-  ['Hand it over early', 'A seed phrase in a drawer, or documents left with a friend, can be used or leaked long before you meant them to be.'],
-  ['Use a public contract', 'Switches like this exist on other blockchains. They work, and they publish everything: who is named, what each person gets, and how recently you were active.'],
+type Status = 'live' | 'demo';
+const STATUS: Record<Status, string> = { live: 'Live on Preview', demo: 'Guided demo' };
+
+/** What the one primitive releases. */
+const USES: { kind: string; title: string; body: string; status: Status[] }[] = [
+  {
+    kind: 'Value',
+    title: 'Funds to the people you name',
+    body: 'Tokens sit in the vault contract. After a release each heir claims their own share with a one-time nullifier. No heir learns what another receives, and nobody can claim twice.',
+    status: ['live', 'demo'],
+  },
+  {
+    kind: 'Secrets',
+    title: 'A message or a file for one person',
+    body: 'A letter, a PDF, the recovery phrase of a wallet kept elsewhere. It is encrypted on your device under a key cut in two: the recipient holds one half, your guardians hold the other in pieces.',
+    status: ['live', 'demo'],
+  },
+  {
+    kind: 'Disclosure',
+    title: 'Documents for everyone',
+    body: 'Seal what must come out if you are silenced. A fingerprint on the chain proves it existed today; a contract refuses every piece of its key until your vault has released.',
+    status: ['demo'],
+  },
+  {
+    kind: 'Signal',
+    title: 'A canary anyone can watch',
+    body: 'Every vault has a public status: checking in, gone silent, or released. Put a statement beside it and the silence says what you no longer can.',
+    status: ['live', 'demo'],
+  },
+  {
+    kind: 'Composability',
+    title: 'A condition other contracts read',
+    body: 'Any Midnight contract can ask a vault whether it has released and act on the answer: a savings position that pays out, a membership that passes on, an account that changes hands.',
+    status: ['demo'],
+  },
 ];
 
-/** The four things a vault can release, each as the person who would use it. */
-const USES: { who: string; kind: string; body: string; where: string }[] = [
+/** The cryptography, each piece with the job it does and where it runs. */
+const PRIMITIVES: { tag: string; title: string; body: string; where: 'On chain' | 'On your device' | 'Both' }[] = [
   {
-    who: 'A parent with savings',
-    kind: 'A will',
-    body: 'Amara keeps her savings in crypto. She names three heirs and the share each one gets. If she stops checking in, each of them claims their part with a letter she gave them. No heir sees what another one gets.',
-    where: 'In the live app on Midnight’s test networks, and in the guided demo.',
+    tag: 'P-256 · WebAuthn',
+    title: 'Passkey signatures checked inside a proof',
+    body: 'A check-in is a Face ID signature that the contract verifies inside a zero-knowledge circuit. The chain learns that the owner approved, never which key did.',
+    where: 'On chain',
   },
   {
-    who: 'Someone with a letter to leave',
-    kind: 'A sealed message',
-    body: 'Some things are words: a letter to a daughter, or the recovery phrase of a wallet that is not in the vault. The message is locked on your device. The person it is for keeps the locked text and half of the key. Your guardians keep the other half, cut into pieces, and hand them over only after the vault releases.',
-    where: 'In the guided demo.',
+    tag: 'Ed25519 · CIP-30',
+    title: 'Wallet signatures, the same way',
+    body: 'Prefer your wallet? Its Ed25519 signature is verified in a circuit too, against a salted commitment, so the ledger stores no key of yours.',
+    where: 'On chain',
   },
   {
-    who: 'A reporter who might be stopped',
-    kind: 'A public disclosure',
-    body: 'She seals her documents for everyone. A fingerprint of the sealed text goes on the chain that day, which later proves it existed before she went silent. A contract refuses every piece of the key until her vault has released. Once enough pieces are published, anyone can open the text.',
-    where: 'In the guided demo. The contract has also run on the Preview network, and the reader page opens that disclosure from the real ledger.',
+    tag: 'Commitments · Merkle trees',
+    title: 'Who is named, kept off the ledger',
+    body: 'Owner keys are salted commitments. Heirs and guardians are leaves of depth-10 Merkle trees, so the ledger holds two roots instead of names and shares.',
+    where: 'On chain',
   },
   {
-    who: 'An organisation with a canary',
-    kind: 'A signal',
-    body: 'Some organisations promise to say so if they are ever served a secret order, and go quiet when they no longer can. A vault makes that silence visible. Its public status reads still checking in, gone silent or released, and other Midnight contracts can act on it.',
-    where: 'Every vault has a public status. The guided demo shows it, and the reader page shows it for real vaults on the Preview network.',
+    tag: 'Nullifiers',
+    title: 'Once each, and unlinkable',
+    body: 'Every claim and every guardian vote spends a one-time nullifier. Nothing is paid twice, and the ledger does not show which guardian voted.',
+    where: 'On chain',
+  },
+  {
+    tag: 'Shamir · GF(256)',
+    title: 'Threshold key splitting',
+    body: 'The release half of a key is split t-of-n among guardians. Fewer than t pieces reveal nothing about it.',
+    where: 'On your device',
+  },
+  {
+    tag: 'AES-256-GCM · two-half keys',
+    title: 'Neither side can open it alone',
+    body: 'A sealed message needs the recipient’s half and enough guardian pieces. Guardians cannot read it; the recipient cannot open it early.',
+    where: 'On your device',
+  },
+  {
+    tag: 'X25519 · HKDF · WebAuthn PRF',
+    title: 'One root, many ways in',
+    body: 'Every key you use is derived from one root. The root opens with a synced passkey or a printed recovery code, so no single device, browser or company holds it.',
+    where: 'On your device',
+  },
+  {
+    tag: 'Padmé · SHA-256 · Arweave',
+    title: 'Files stored where anyone can fetch them',
+    body: 'Encrypted files are padded to hide their size and kept on permanent storage. The app checks every fetched byte against the hash it sealed.',
+    where: 'Both',
   },
 ];
 
-const STEPS: { t: number; title: string; body: string; rows: [string, string, 'pub' | 'priv' | 'txt'][] }[] = [
-  {
-    t: 1,
-    title: 'Put what matters in a vault',
-    body: 'A vault can hold a will, a sealed message, a disclosure, or all three. You choose who receives each one. Everything is written and locked on your own device. The network is given fingerprints, never the contents.',
-    rows: [['Takes', 'about ten minutes', 'txt'], ['You need', 'Face ID or Touch ID, and a Midnight wallet', 'txt'], ['Change your mind', 'any time before it releases', 'txt']],
-  },
-  {
-    t: 2,
-    title: 'Check in now and then',
-    body: 'Pick a rhythm you will keep, say once a month. One touch of Face ID tells your vault you are still here and moves your deadline forward. Codicil can put reminders in your calendar, and they say only “Check in”.',
-    rows: [['Each check-in', 'one touch', 'txt'], ['How often', 'you decide', 'txt'], ['If you are a few days late', 'an optional grace period covers it', 'txt']],
-  },
-  {
-    t: 3,
-    title: 'If you stop, nothing happens fast',
-    body: 'A missed deadline starts a waiting period, two weeks unless you choose otherwise. One check-in during it cancels everything, so a month without signal or a false alarm costs you nothing. Guardians, a few people you trust, can start the same waiting period sooner if they know something has happened to you.',
-    rows: [['A missed deadline starts', 'a waiting period, not a release', 'txt'], ['To cancel it', 'one check-in', 'txt'], ['Guardians can', 'start the wait early', 'txt']],
-  },
-  {
-    t: 4,
-    title: 'Then the vault releases',
-    body: 'Your heirs claim their shares with the letters you gave them. Your guardians hand over their pieces, and a sealed message opens for the one person it was written for, or a disclosure opens for everyone. No lawyer or company has to approve anything.',
-    rows: [['An heir needs', 'their letter and their key', 'txt'], ['A message opens with', 'pieces from enough guardians', 'txt'], ['If an heir cannot claim', 'their backup can, after a wait', 'txt']],
-  },
+/** What is hard about Midnight today, and what Codicil does about it. */
+const EASIER: [string, string, string][] = [
+  ['Signing in', 'A seed phrase to write down and guard', 'Face ID or Touch ID, with a printed recovery code as a second way in'],
+  ['Large contracts', 'A deployment too big for one block fails', 'Deployed in stages for you, and picked up where it stopped if interrupted'],
+  ['Proofs', 'A local proof server you have to discover', 'The app checks for it and gives you the one command to start it'],
+  ['Fees', 'DUST, and what each step costs, are unclear', 'Each action says what it costs before you approve it in your wallet'],
+  ['Errors', 'Stack traces and error codes', 'What happened, whether anything changed, and what to do next'],
+  ['The people you name', 'They would need to understand the protocol', 'A letter to keep. After a release their apps collect and open what is theirs'],
+];
+
+const STEPS: { title: string; body: string }[] = [
+  { title: 'Seal', body: 'Choose what releases and to whom. Everything is encrypted on your device; the network receives commitments and fingerprints.' },
+  { title: 'Check in', body: 'One touch of Face ID, as often as you choose. Each check-in is a proof that moves your deadline forward.' },
+  { title: 'Wait', body: 'A missed deadline opens a challenge window, not a release. One check-in cancels it, and guardians can start it early if they know.' },
+  { title: 'Release', body: 'The contract releases. Heirs claim, guardians’ apps hand over their pieces, and sealed things open for the people they were for.' },
 ];
 
 const LEDGER: [string, string, string][] = [
@@ -284,28 +321,22 @@ const LEDGER: [string, string, string][] = [
   ['Guardians', 'root 0x51e0…9a3c, 2 must agree', 'Dr. Mensah, Sarah Lin, Tomás'],
   ['Claims', '1 one-time stamp', 'Ben claimed on 2 April'],
   ['Balance', '25,000 tokens', 'Ada 12,500, Ben 7,500, Cleo 5,000'],
-  ['Letter by hand', 'nothing', 'For Ada, 412 characters'],
+  ['Sealed file', 'fingerprint 0x3f80…c2a1, 2 of 3', 'deed.pdf, for Ada'],
   ['Disclosure', 'fingerprint 0x9be2…41d7, 2 of 3', 'What the documents say'],
-];
-
-const PEOPLE: [string, string, string][] = [
-  ['You', 'Set up the vault and check in. You can change your heirs, their shares, your guardians or a sealed message at any time before a release, and nobody is told that you did.', 'You need your phone or laptop.'],
-  ['The people you name', 'An heir keeps the letter you give them and can check it is still valid whenever they like. The person a sealed message is for keeps the locked text and their half of its key. Neither can do anything with it until the vault releases.', 'They need what you gave them, and their own key.'],
-  ['Your guardians', 'A doctor, a lawyer, a sibling: people who would know if something had happened to you. If enough of them say so, the waiting period starts without waiting for your deadline. They cannot see the will, move money or stop you cancelling. If you seal a message, each of them also holds one piece of its key.', 'They need a secret you give them.'],
 ];
 
 /** What another contract writes to build on a vault. Copied from contracts/src. */
 const BUILD: { title: string; body: string; code: string; file: string; link: string }[] = [
   {
-    title: 'Ask a vault whether it has released',
-    body: 'One line lets any Midnight contract act on a release: a savings position that pays a beneficiary, a membership that passes on, an account that changes hands. The vault answers yes or no and reveals nothing else.',
+    title: 'Act on a release',
+    body: 'One assertion makes any contract wait for a vault. The vault answers yes or no and reveals nothing else.',
     code: 'contract CodicilVault {\n  circuit isReleasedForContract(): Boolean;\n}\n\nassert(vault.isReleasedForContract(), "vault not released");',
     file: 'inheritable_escrow.compact',
     link: 'The savings example, 52 lines',
   },
   {
-    title: 'Hand a key over only after a release',
-    body: 'The seal register sits beside a vault. It records a fingerprint of each sealed text and a commitment to every piece of its key. It refuses a piece until the vault has released, checks that the piece is genuine, then publishes it. It also proves whose it is: its keeper shows, without revealing the key, that it is the vault’s owner, so nobody can pass off a register of their own as yours. Use it for anything that should unlock on a release: files, credentials, a decryption key.',
+    title: 'Reveal a key only after one',
+    body: 'The seal register refuses every key piece until its vault has released, checks each piece against its commitment, then publishes it. Its keeper proves, without revealing a key, that it belongs to the vault’s owner.',
     code: 'assert(vault.isReleasedForContract(), "vault not released");\nassert(pieceChecks.member(check), "not a genuine piece");',
     file: 'codicil_seals.compact',
     link: 'The seal register',
@@ -314,29 +345,40 @@ const BUILD: { title: string; body: string; code: string; file: string; link: st
 
 /** Said plainly, on the page, not only in the docs. */
 const LIMITS: [string, string][] = [
-  ['Guardians keep a promise', 'The seal register controls the public route, not the people. Guardians could share their pieces somewhere else. The number of guardians you require, acting together, could open a disclosure early. For a private message they would also need the person it is for. A message you replace or take back can still be opened by anyone who kept the old copies.'],
-  ['Silence is all it can see', 'A vault cannot tell why you stopped checking in. And someone who can force you to keep checking in can keep it shut.'],
-  ['Messages are in the guided demo', 'The live app creates wills. Sealed messages and public disclosures work in the guided demo and are not in the live app yet. The seal register has run on the Preview network through a script, not through the app.'],
-  ['Test networks, not audited', 'Codicil runs on Midnight’s test networks, where tokens are free and worth nothing. Nobody has audited it. Treat it as a rehearsal.'],
+  ['Guardians keep a promise', 'The register controls the public route, not the people. Enough guardians acting together could open a disclosure early; a private message would also need its recipient.'],
+  ['Silence is all it sees', 'A vault cannot tell why you stopped checking in, and someone who can force you to keep checking in can keep it shut.'],
+  ['Not everything is live yet', 'Wills, sealed messages and sealed files run in the live app. Public disclosures and contract hooks run in the guided demo.'],
+  ['Test networks, not audited', 'Codicil runs on Midnight’s test networks, where tokens are free and worth nothing. Treat it as a rehearsal.'],
 ];
 
 const FAQ: [string, React.ReactNode][] = [
-  ['What if I am reported dead while I am alive?', 'Nothing is released. A report, like a missed deadline, only starts the waiting period. One check-in cancels it and wipes the report. A vault releases only after the waiting period has ended without a word from you.'],
-  ['What if I lose my phone?', 'Save the backup file when you create your vault. Your will and the keys that go with it live in your browser, and the backup is how you move them to another device. The passkey itself normally follows you through iCloud Keychain or Google Password Manager. The guided demo also has a recovery key on paper, which installs a new passkey after a public delay; the live app does not have it yet. With no device and no backup you can no longer check in, and the vault does what it would do if you had died: it releases to your heirs, provided they already have their letters.'],
-  ['Can Codicil take my money or read my will?', <>No. Your will never leaves your device, and the funds sit in a contract that pays only by its rules: to an heir who proves their claim, after the waiting period. One thing to know while this is on a test network: the device that creates a vault keeps a maintenance key that could change the contract. Removing that key after set-up is planned. <a href={`${REPO}/blob/main/docs/THREAT_MODEL.md`}>What we protect against, and what we don’t yet</a>.</>],
-  ['Is anything about my message on the chain?', 'That depends on how you send it. A message delivered by hand leaves nothing on the chain, not even that it exists. A message sent through the seal register, and every public disclosure, records a fingerprint of the sealed text and how many pieces its key needs. That shows a sealed text exists and when it was sealed. It never shows what it says or who a private message is for.'],
-  ['Can my guardians read my message?', 'Not a private one. Its key has two halves and the person it is for holds one of them, so guardians alone cannot open it. A public disclosure has no single recipient, so the guardians’ pieces are the whole lock. Choose how many of them it takes with that in mind.'],
-  ['What does it cost?', 'Network fees only. On Midnight they are paid in DUST, which your wallet generates by itself from the NIGHT it holds. Creating a vault takes eight small transactions; a check-in is one. Codicil takes nothing.'],
-  ['What happens to my heirs if Codicil disappears?', <>Nothing changes for them. The vault is a contract on Midnight, not an account with us, and <a href={REPO}>the app is open source</a>. An heir needs their letter, their key and a copy of the app, which anyone can run.</>],
-  ['Is this a legal will?', 'No. Codicil moves crypto you hold, by rules you set. Use it next to a legal will, not in place of one. Nothing here is legal advice.'],
-  ['Can I use it for real money today?', 'Not yet. Codicil runs on Midnight’s test networks, where tokens are free and worth nothing. A will has been run there from start to finish, from creating the vault to an heir’s claim. It is not on mainnet and has not had a security audit, so treat it as a rehearsal.'],
+  ['Is Codicil only for inheritance?', 'No. Inheritance is the most familiar use. The primitive is a private condition, “the owner has gone silent”, that releases funds, secrets, disclosures or a signal, and that other contracts can read.'],
+  ['What if I am reported dead while I am alive?', 'Nothing is released. A report, like a missed deadline, only starts the challenge window. One check-in cancels it.'],
+  ['What if I lose my phone?', 'Your passkey normally follows you through iCloud Keychain or Google Password Manager. If it does not, your printed recovery code opens your records on any device. A backup file holds the vault records themselves.'],
+  ['Can Codicil take my money or read my messages?', <>No. Messages are encrypted on your device, and funds sit in a contract that pays only by its rules. While on a test network, the device that creates a vault keeps a maintenance key that could change the contract; removing it is planned. <a href={`${REPO}/blob/main/docs/THREAT_MODEL.md`}>The threat model</a>.</>],
+  ['What is on the chain about a sealed message?', 'A message delivered by hand leaves nothing. One sent through the seal register records a fingerprint and how many pieces its key needs: that a sealed text exists and when, never what it says or who it is for.'],
+  ['What does it cost?', 'Network fees only, paid in DUST, which your wallet generates from the NIGHT it holds. Codicil takes nothing.'],
+  ['What happens if Codicil disappears?', <>Nothing changes. The vault is a contract on Midnight, and <a href={REPO}>the app is open source</a>. Anyone can run it.</>],
+  ['Is this a legal will?', 'No. Use it next to a legal will, not in place of one. Nothing here is legal advice.'],
 ];
+
+function Section({ id, n, eyebrow, title, lede, t, wide, children }: {
+  id?: string; n: string; eyebrow: string; title: string; lede?: React.ReactNode; t?: number; wide?: boolean; children: React.ReactNode;
+}) {
+  return (
+    <section id={id} className="lx-wrap lx-sec" data-t={t} aria-labelledby={`${id ?? n}-h`}>
+      <header className={`lx-intro ${wide ? 'lx-intro-wide' : ''}`}>
+        <p className="lx-eyebrow"><span className="lx-eyebrow-n">{n}</span>{eyebrow}</p>
+        <h2 id={`${id ?? n}-h`} className="lx-h2">{title}</h2>
+        {lede && <p className="lx-sec-lede">{lede}</p>}
+      </header>
+      {children}
+    </section>
+  );
+}
 
 // ─── Page ───────────────────────────────────────────────────────────────────
 export function Landing() {
-  const theme = useTheme();
-  const themeRef = useRef<Theme>(theme);
-  themeRef.current = theme;
   const hostRef = useRef<HTMLDivElement>(null);
   const [noGL, setNoGL] = useState(false);
   const [scrolled, setScrolled] = useState(false);
@@ -382,11 +424,12 @@ export function Landing() {
         i0 ??= time;
         const intro = reduce ? 1 : 1 - Math.pow(1 - Math.min(1, (time - i0) / 2.4), 4);
         const narrow = window.innerWidth < 820;
+        // Past the hero the field steps back, so the content in front of it reads first.
+        const away = ss(0.1, 0.9, cur) * (1 - ss(5.0, 5.5, cur)) + ss(7.2, 8, cur);
         field.draw({
-          t: cur, time: reduce ? 3 : time, intro, light: themeRef.current === 'light', narrow, dpr,
+          t: cur, time: reduce ? 3 : time, intro, narrow, dpr,
           mouse: [mouse.x, mouse.y], view: view(cur, narrow),
-          // On phones the field sits behind the text, so it steps back once you scroll.
-          dim: narrow ? 1 - 0.7 * ss(0.15, 0.7, cur) : 1,
+          dim: narrow ? 1 - 0.7 * ss(0.15, 0.7, cur) : 1 - 0.55 * Math.min(1, away),
         });
       }
       raf = requestAnimationFrame(tick);
@@ -424,14 +467,15 @@ export function Landing() {
         <div className="lx-wrap lx-header-row">
           <Brand />
           <nav aria-label="On this page" className="lx-nav">
-            <button type="button" onClick={jump('uses')}>What it releases</button>
-            <button type="button" onClick={jump('how')}>How it works</button>
-            <button type="button" onClick={jump('privacy')}>What stays private</button>
-            <button type="button" onClick={jump('questions')}>Questions</button>
+            <button type="button" onClick={jump('protocol')}>Protocol</button>
+            <button type="button" onClick={jump('cryptography')}>Cryptography</button>
+            <button type="button" onClick={jump('midnight')}>For Midnight users</button>
+            <button type="button" onClick={jump('build')}>Developers</button>
+            <button type="button" onClick={jump('questions')}>FAQ</button>
           </nav>
           <span className="lx-header-end">
-            <ThemeToggle />
-            <a href={APP} className="btn btn-primary btn-sm">Create your will</a>
+            <a href={DEMO} className="btn btn-ghost btn-sm lx-hide-sm">Demo</a>
+            <a href={APP} className="btn btn-primary btn-sm">Launch app</a>
           </span>
         </div>
       </header>
@@ -439,83 +483,116 @@ export function Landing() {
       <main>
         <section className="lx-wrap lx-hero" data-t="0" aria-labelledby="lx-title">
           <div className="lx-hero-text">
-            <h1 id="lx-title" className="lx-h1 fade-in">Decide what happens if you go silent.</h1>
+            <p className="lx-badge fade-in"><span className="dot tone-armed" aria-hidden="true" />A privacy protocol on Midnight</p>
+            <h1 id="lx-title" className="lx-h1 fade-in">Private, conditional release for value and secrets.</h1>
             <p className="lx-lede fade-in" style={{ animationDelay: '150ms' }}>
-              Codicil is a private switch on Midnight. You check in with Face ID now and then. If you ever stop, your
-              vault releases what you chose: money to your heirs, a letter to one person, or documents to everyone.
-              Until that day, nobody can tell what is inside, who it is for, or that it is yours.
+              Prove you are still here with one touch of Face ID. If you stop, zero-knowledge contracts release
+              exactly what you set: funds to the people you name, a file to one person, documents to everyone, a
+              signal other contracts act on. Until then the chain cannot tell what is sealed, who it is for, or
+              that it is yours.
             </p>
             <div className="lx-actions fade-in" style={{ animationDelay: '300ms' }}>
-              <a href={DEMO} className="btn btn-primary btn-lg">Try the guided demo</a>
-              <a href={APP} className="btn btn-secondary btn-lg">Create your will</a>
+              <a href={APP} className="btn btn-primary btn-lg">Launch the app <span className="arw" aria-hidden="true">→</span></a>
+              <a href={DEMO} className="btn btn-secondary btn-lg">Watch the guided demo</a>
             </div>
             <p className="lx-note fade-in" style={{ animationDelay: '450ms' }}>
-              The guided demo plays every kind of release in a few minutes. The live app creates wills on Midnight’s
-              test networks, with free test tokens and nothing real at risk. You can also{' '}
-              <a href="#/read">read a real vault on the Preview network</a> with no wallet at all.
+              Runs on Midnight’s test networks. No wallet? <a href="#/read">Read a real vault on Preview</a>.
             </p>
           </div>
         </section>
 
-        <section className="lx-wrap lx-why" aria-labelledby="why-h">
-          <div className="lx-intro">
-            <h2 id="why-h" className="lx-h2">Some things should happen only if you are gone</h2>
-            <p>Savings your family could not reach without you. A letter. Documents that must come out if you cannot publish them yourself. There are three ways to plan for that today, and each one costs you something.</p>
-          </div>
-          <dl className="lx-people-list">
-            {TODAY.map(([plan, cost]) => (
-              <div key={plan}>
-                <dt>{plan}</dt>
-                <dd><p>{cost}</p></dd>
-              </div>
-            ))}
+        <div className="lx-wrap lx-proof" aria-label="At a glance">
+          <dl className="lx-proof-row">
+            <div><dt>Check in with</dt><dd>Face ID, verified in a ZK circuit</dd></div>
+            <div><dt>Secrets split</dt><dd>t-of-n among guardians</dd></div>
+            <div><dt>Seed phrases</dt><dd>None to write down</dd></div>
+            <div><dt>Tested</dt><dd>End to end on Preview</dd></div>
           </dl>
-        </section>
+        </div>
 
-        <section id="uses" className="lx-wrap lx-uses" data-t="1" aria-labelledby="uses-h">
-          <div className="lx-intro">
-            <h2 id="uses-h" className="lx-h2">One switch, four things it can release</h2>
-            <p>The rule is always the same: you check in, and if you stop, the vault releases. What it releases is up to you.</p>
-          </div>
-          <dl className="lx-people-list lx-uses-list">
+        <Section
+          id="protocol" n="01" eyebrow="The primitive" t={1} wide
+          title="One private condition. Many things it can release."
+          lede="Codicil turns “the owner has gone silent” into a fact the chain can enforce without learning anything else. Inheritance is the familiar use. It is not the only one."
+        >
+          <ul className="lx-cards">
             {USES.map((u) => (
-              <div key={u.kind}>
-                <dt>{u.who}<span className="lx-kind">{u.kind}</span></dt>
-                <dd><p>{u.body}</p><p className="lx-needs">{u.where}</p></dd>
+              <li key={u.kind} className="lx-card">
+                <span className="lx-card-kind">{u.kind}</span>
+                <h3>{u.title}</h3>
+                <p>{u.body}</p>
+                <span className="lx-card-status">
+                  {u.status.map((st) => <span key={st} className={`lx-status lx-status-${st}`}>{STATUS[st]}</span>)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </Section>
+
+        <Section
+          id="cryptography" n="02" eyebrow="Cryptography" t={1} wide
+          title="Each primitive does one job."
+          lede="What the chain must enforce is proved in zero knowledge. What must stay secret is encrypted before it leaves your device. Nothing relies on trusting us."
+        >
+          <ul className="lx-prims">
+            {PRIMITIVES.map((p) => (
+              <li key={p.tag} className="lx-prim">
+                <span className="lx-prim-top">
+                  <span className="lx-prim-tag">{p.tag}</span>
+                  <span className={`lx-where lx-where-${p.where === 'On chain' ? 'chain' : p.where === 'Both' ? 'both' : 'device'}`}>{p.where}</span>
+                </span>
+                <h3>{p.title}</h3>
+                <p>{p.body}</p>
+              </li>
+            ))}
+          </ul>
+          <p className="lx-note lx-after">
+            Contracts written in Compact: a vault of 16 circuits and a seal register beside it.{' '}
+            <a href={`${REPO}/blob/main/docs/DECISIONS.md`}>Every design decision, with its reasons</a>.
+          </p>
+        </Section>
+
+        <Section
+          id="midnight" n="03" eyebrow="For Midnight users" t={2} wide
+          title="The hard parts of Midnight, handled."
+          lede="Privacy should not cost usability. Codicil takes the steps that stop people today and does them for you, in words anyone can follow."
+        >
+          <div className="lx-compare" role="table" aria-label="Midnight today, and with Codicil">
+            <div className="lx-compare-head" role="row">
+              <span role="columnheader" />
+              <span role="columnheader">Usually</span>
+              <span role="columnheader">With Codicil</span>
+            </div>
+            {EASIER.map(([what, before, after]) => (
+              <div key={what} className="lx-compare-row" role="row">
+                <span role="rowheader" className="lx-compare-what">{what}</span>
+                <span role="cell" className="lx-compare-before">{before}</span>
+                <span role="cell" className="lx-compare-after">{after}</span>
               </div>
             ))}
-          </dl>
-        </section>
-
-        <section id="how" className="lx-wrap lx-how" aria-labelledby="how-h">
-          <div className="lx-intro">
-            <h2 id="how-h" className="lx-h2">How Codicil works</h2>
-            <p>You keep your keys and everything you write. The network holds the funds and enforces the rules, without being shown what they are for or who benefits.</p>
           </div>
+        </Section>
+
+        <Section
+          id="how" n="04" eyebrow="How it works" t={3.6}
+          title="Set it up once. After that, one touch."
+        >
           <ol className="lx-steps">
             {STEPS.map((s, i) => (
-              <li key={s.title} className="lx-step" data-t={s.t}>
-                <span className="lx-step-n" aria-hidden="true">{i + 1}</span>
+              <li key={s.title} className="lx-step">
+                <span className="lx-step-n" aria-hidden="true">{String(i + 1).padStart(2, '0')}</span>
                 <h3>{s.title}</h3>
                 <p>{s.body}</p>
-                <dl className="lx-rows">
-                  {s.rows.map(([k, v, tone]) => (
-                    <div key={k}><dt>{k}</dt><dd className={`lx-${tone}`}>{v}</dd></div>
-                  ))}
-                </dl>
               </li>
             ))}
           </ol>
-        </section>
+        </Section>
 
-        <section id="privacy" className="lx-wrap lx-lens" data-t="5.6" aria-labelledby="privacy-h">
-          <div className="lx-intro lx-intro-wide">
-            <h2 id="privacy-h" className="lx-h2">What a stranger can see</h2>
-            <p>
-              A blockchain is public, so what matters is what gets written to it. Drag across this example. On the left
-              is everything the network records about a vault. On the right is what exists only on its owner’s phone.
-            </p>
-          </div>
+        <Section
+          id="privacy" n="05" eyebrow="What stays private" t={5.6} wide
+          title="What a stranger can see."
+          lede="A blockchain is public, so what matters is what gets written to it. Drag across the table: on the left, what the network records; on the right, what exists only on the owner’s device."
+        >
           <div
             className="glass lx-table"
             onPointerMove={lensFrom}
@@ -528,7 +605,7 @@ export function Landing() {
               ))}
             </div>
             <div className="lx-tcol lx-private" aria-hidden={lens > 98} style={{ clipPath: `inset(0 0 0 ${lens.toFixed(2)}%)` }}>
-              <div className="lx-thead"><span className="lx-k">Field</span><span className="lx-priv lx-right">Only on the owner’s phone</span></div>
+              <div className="lx-thead"><span className="lx-k">Field</span><span className="lx-priv lx-right">Only on the owner’s device</span></div>
               {LEDGER.map(([k, , priv]) => (
                 <div key={k} className="lx-trow"><span className="lx-k">{k}</span><span className="lx-priv lx-right">{priv}</span></div>
               ))}
@@ -538,7 +615,7 @@ export function Landing() {
                 className="lx-handle"
                 role="slider"
                 tabIndex={0}
-                aria-label="Compare what the chain sees with what stays on the phone"
+                aria-label="Compare what the chain sees with what stays on the device"
                 aria-valuemin={0}
                 aria-valuemax={100}
                 aria-valuenow={Math.round(lens)}
@@ -549,63 +626,41 @@ export function Landing() {
               </div>
             </div>
           </div>
-          <p className="lx-note">
-            Not hidden: how much a vault holds, the size of each share at the moment it is claimed, and the fact that
-            a disclosure exists. Codicil uses zero-knowledge proofs, which let the network check a rule was followed
-            without being shown the details.{' '}
-            <a href={`${REPO}/blob/main/docs/PRIVACY.md`}>Every field, explained</a>.
+          <p className="lx-note lx-after">
+            Not hidden: how much a vault holds, the size of each share when it is claimed, and that a sealed text
+            exists. <a href={`${REPO}/blob/main/docs/PRIVACY.md`}>Every field, explained</a>.
           </p>
-        </section>
+        </Section>
 
-        <section className="lx-wrap lx-people" data-t="8" aria-labelledby="people-h">
-          <div className="lx-intro">
-            <h2 id="people-h" className="lx-h2">Who is involved</h2>
-          </div>
-          <dl className="lx-people-list">
-            {PEOPLE.map(([who, what, needs]) => (
-              <div key={who}>
-                <dt>{who}</dt>
-                <dd><p>{what}</p><p className="lx-needs">{needs}</p></dd>
-              </div>
-            ))}
-          </dl>
-        </section>
-
-        <section className="lx-wrap lx-build" aria-labelledby="build-h">
-          <div className="lx-intro">
-            <h2 id="build-h" className="lx-h2">Build on it</h2>
-            <p>A vault’s release is something other Midnight contracts can use. There are two ways in, and both are a few lines.</p>
-          </div>
+        <Section
+          id="build" n="06" eyebrow="Developers" t={8} wide
+          title="Build on a release."
+          lede="A vault’s release is public state other Midnight contracts can depend on. Two ways in, each a few lines of Compact."
+        >
           <div className="lx-build-list">
             {BUILD.map((b) => (
-              <article key={b.file}>
+              <article key={b.file} className="lx-card">
                 <h3>{b.title}</h3>
                 <p>{b.body}</p>
                 <pre className="lx-code" tabIndex={0} aria-label={`From ${b.file}`}><code>{b.code}</code></pre>
-                <p className="lx-needs"><a href={`${REPO}/blob/main/contracts/src/${b.file}`}>{b.link}</a></p>
+                <a className="lx-more" href={`${REPO}/blob/main/contracts/src/${b.file}`}>{b.link} <span aria-hidden="true">→</span></a>
               </article>
             ))}
           </div>
-        </section>
+        </Section>
 
-        <section className="lx-wrap lx-limits" aria-labelledby="limits-h">
-          <div className="lx-intro">
-            <h2 id="limits-h" className="lx-h2">What it does not do</h2>
-          </div>
-          <dl className="lx-people-list lx-limits-list">
+        <Section id="limits" n="07" eyebrow="Limits" t={8} title="What it does not do." wide>
+          <dl className="lx-limits">
             {LIMITS.map(([limit, detail]) => (
               <div key={limit}>
                 <dt>{limit}</dt>
-                <dd><p>{detail}</p></dd>
+                <dd>{detail}</dd>
               </div>
             ))}
           </dl>
-        </section>
+        </Section>
 
-        <section id="questions" className="lx-wrap lx-faq" aria-labelledby="faq-h">
-          <div className="lx-intro">
-            <h2 id="faq-h" className="lx-h2">Questions</h2>
-          </div>
+        <Section id="questions" n="08" eyebrow="FAQ" t={8} title="Questions.">
           <div className="lx-faq-list">
             {FAQ.map(([q, a]) => (
               <details key={q}>
@@ -614,14 +669,16 @@ export function Landing() {
               </details>
             ))}
           </div>
-        </section>
+        </Section>
 
         <section className="lx-wrap lx-cta" aria-labelledby="cta-h">
-          <h2 id="cta-h" className="lx-h2">Set it up once. After that, it is one touch.</h2>
-          <p>Watch it work first: the guided demo plays a will, a sealed letter and a public disclosure from start to release. When you are ready, create your will on a test network in about ten minutes.</p>
-          <div className="lx-actions">
-            <a href={DEMO} className="btn btn-primary btn-lg">Try the guided demo</a>
-            <a href={APP} className="btn btn-secondary btn-lg">Create your will</a>
+          <div className="lx-cta-box">
+            <h2 id="cta-h" className="lx-h2">See a release from start to finish.</h2>
+            <p>The guided demo plays funds, a sealed letter and a public disclosure through to release in a few minutes, in your browser. The live app does it on Midnight’s Preview network.</p>
+            <div className="lx-actions">
+              <a href={APP} className="btn btn-primary btn-lg">Launch the app <span className="arw" aria-hidden="true">→</span></a>
+              <a href={DEMO} className="btn btn-secondary btn-lg">Watch the guided demo</a>
+            </div>
           </div>
         </section>
       </main>
