@@ -18,7 +18,7 @@
 import { CompiledContract } from '@midnight-ntwrk/midnight-js-protocol/v9/compact-js';
 import { Transaction, unshieldedToken, type SigningKey } from '@midnight-ntwrk/midnight-js-protocol/v9';
 // The contract's generated `ledger()` reads state with the Compact runtime's own copy of the ledger types.
-import { ContractState, encodeRawTokenType } from '@midnight-ntwrk/compact-runtime';
+import { ContractState, encodeContractAddress, encodeRawTokenType } from '@midnight-ntwrk/compact-runtime';
 import {
   createLedger9MidnightProvider,
   createLedger9WalletProvider,
@@ -29,14 +29,16 @@ import {
 } from '@midnight-ntwrk/midnight-js/types';
 import { findDeployedContract, type Ledger9ContractProviders } from '@midnight-ntwrk/midnight-js/contracts';
 import { indexerPublicDataProvider } from '@midnight-ntwrk/midnight-js-indexer-public-data-provider';
+import * as vaultModule from '@codicil/contracts/vault';
 import { Contract as VaultContract, ledger as vaultLedger, type Ledger, type VaultConfig } from '@codicil/contracts/vault';
-import { createWitnesses, type CodicilPrivateState } from '@codicil/sdk';
+import { Contract as SealsContract, ledger as sealsLedger, type Witnesses as SealsWitnesses } from '@codicil/contracts/seals';
+import { createWitnesses, sealsWitnesses, type CodicilPrivateState, type SealsLedger } from '@codicil/sdk';
 import { deployInStages, insertVerifierKeys, missingCircuits, VAULT_DEFER_ORDER, type MaintenanceKey } from '@codicil/sdk/staged-deploy';
 import type {
-  CallOutcome, CallStage, CreateVaultOptions, DeploymentRecord, StageListener, VaultChain, VaultHost,
+  CallOutcome, CallStage, CreateVaultOptions, DeploymentRecord, RegisterChain, RegisterSecrets, StageListener, VaultChain, VaultHost,
 } from '../chain/types.js';
 import { ProofServerDown, WrongNetwork } from './problems.js';
-import { proofServerProofProvider } from './prover.js';
+import { keysByLocation, proofServerProofProvider } from './prover.js';
 import type { WalletAdapter, WalletServices } from './wallet.js';
 import type { KeySource } from './prover.js';
 import { HttpZkConfigProvider, type ArtifactCache } from './zk-artifacts.js';
@@ -44,17 +46,38 @@ import { HttpZkConfigProvider, type ArtifactCache } from './zk-artifacts.js';
 /** How long a built transaction stays valid. One hour, as Midnight's own test kit uses. */
 const TTL_SECONDS = 3600;
 const PRIVATE_STATE_ID = 'codicil-vault';
+const SEALS_STATE_ID = 'codicil-seals';
+/**
+ * If the register's deployment did not fit one block, these would be added
+ * afterwards, least needed first. It fits today (it ran on Preview in one
+ * transaction); the order is here so a larger register still deploys.
+ */
+export const SEALS_DEFER_ORDER = ['proveWalletOwner', 'state', 'unseal'] as const;
 /** How often an open vault re-reads its public state while someone is watching it. */
 const POLL_MS = 12_000;
 
 type Vault = VaultContract<CodicilPrivateState>;
 type VaultProviders = Ledger9ContractProviders<Vault>;
 type VaultCircuit = keyof Vault['impureCircuits'] & string;
+type Seals = SealsContract<RegisterSecrets>;
+type SealsProviders = Ledger9ContractProviders<Seals>;
+type SealsCircuit = keyof Seals['impureCircuits'] & string;
+
+/** The register's witnesses, reading the secrets each call is handed (`RegisterSecrets`). */
+const registerWitnesses: SealsWitnesses<RegisterSecrets> = {
+  keeperSecret: (ctx) => sealsWitnesses(ctx.privateState.keeperSecret).keeperSecret(ctx) as [RegisterSecrets, Uint8Array],
+  ownerPasskey: (ctx) => sealsWitnesses(undefined, { passkey: ctx.privateState.passkey }).ownerPasskey(ctx) as never,
+  ownerPasskeySalt: (ctx) => sealsWitnesses(undefined, { passkey: ctx.privateState.passkey }).ownerPasskeySalt(ctx) as [RegisterSecrets, Uint8Array],
+  ownerEdKey: (ctx) => sealsWitnesses().ownerEdKey(ctx) as never,
+  ownerEdSalt: (ctx) => sealsWitnesses().ownerEdSalt(ctx) as [RegisterSecrets, Uint8Array],
+};
 
 export interface LiveHostOptions {
   wallet: WalletAdapter;
   /** Where `contracts/managed/codicil_vault` is served, e.g. `${origin}/zk/codicil_vault`. */
   artifactsUrl: string;
+  /** Where the seal register's are served. Defaults to `codicil_seals` beside `artifactsUrl`. */
+  sealsArtifactsUrl?: string;
   /** Keeps downloaded proving keys between visits. */
   artifactCache?: ArtifactCache;
   /** The networks the app works on; a wallet on any other is refused. */
@@ -73,11 +96,11 @@ export interface LiveHostOptions {
 // in memory: the store hands in exactly the secrets each call needs, and the
 // maintenance key while a deployment is being finished.
 
-function memoryPrivateStates(): PrivateStateProvider<string, CodicilPrivateState> {
-  const states = new Map<string, CodicilPrivateState>();
+function memoryPrivateStates<S>(): PrivateStateProvider<string, S> {
+  const states = new Map<string, S>();
   const signingKeys = new Map<string, SigningKey>();
   const unsupported = (what: string) => (): never => { throw new Error(`${what} is not supported: Codicil keeps private state in its own vault record`); };
-  const forContract = (address: string): ContractPrivateStates<string, CodicilPrivateState> => {
+  const forContract = (address: string): ContractPrivateStates<string, S> => {
     const prefix = `${address.toLowerCase()}:`;
     return {
       contractAddress: address.toLowerCase(),
@@ -108,11 +131,14 @@ export class LiveHost implements VaultHost {
   readonly kind = 'network' as const;
   readonly tokenColor: Uint8Array = encodeRawTokenType(unshieldedToken().raw);
   private readonly stageListeners = new Set<StageListener>();
-  private readonly privateStates = memoryPrivateStates();
+  private readonly privateStates = memoryPrivateStates<CodicilPrivateState>();
+  private readonly sealsStates = memoryPrivateStates<RegisterSecrets>();
   private readonly publicData: PublicDataProvider;
   private readonly zk: HttpZkConfigProvider<VaultCircuit>;
+  private readonly sealsZk: HttpZkConfigProvider<SealsCircuit>;
   private readonly providers: VaultProviders;
   private readonly compiled;
+  private readonly sealsCompiled;
   private readonly log: (line: string) => void;
   private readonly fetchFn: typeof fetch;
 
@@ -126,17 +152,24 @@ export class LiveHost implements VaultHost {
     this.fetchFn = options.fetch ?? ((...args) => fetch(...args));
     const emit = (stage: CallStage) => this.stageListeners.forEach((fn) => fn(stage));
 
-    this.zk = new HttpZkConfigProvider<VaultCircuit>(options.artifactsUrl, {
+    const zkOptions = {
       fetch: options.fetch,
       cache: options.artifactCache,
-      onProgress: (p) => { if (p.kind === 'prover') emit({ stage: 'keys', circuit: p.circuit, loaded: p.loaded, total: p.total }); },
-    });
+      onProgress: (p: { kind: string; circuit: string; loaded: number; total: number }) => { if (p.kind === 'prover') emit({ stage: 'keys', circuit: p.circuit, loaded: p.loaded, total: p.total }); },
+    };
+    this.zk = new HttpZkConfigProvider<VaultCircuit>(options.artifactsUrl, zkOptions);
+    this.sealsZk = new HttpZkConfigProvider<SealsCircuit>(
+      options.sealsArtifactsUrl ?? options.artifactsUrl.replace(/codicil_vault\/?$/, 'codicil_seals'), zkOptions,
+    );
     this.publicData = indexerPublicDataProvider({ queryURL: services.indexerUri, subscriptionURL: services.indexerWsUri });
 
     // Our own client for the proof server: Midnight.js's holds a 448 MB proving key
     // in memory several times over, which a browser tab does not survive (prover.ts).
-    const prover = options.proofProvider?.(this.zk)
-      ?? proofServerProofProvider(services.proofServerUri, this.zk, { fetch: options.fetch, timeoutMs: options.proofTimeoutMs });
+    // A transaction names each circuit by contract and key, so one prover serves both contracts:
+    // a register's `handOver` carries a proof of the vault's own circuit too.
+    const circuitKeys = keysByLocation([this.zk, this.sealsZk]);
+    const prover = options.proofProvider?.(circuitKeys)
+      ?? proofServerProofProvider(services.proofServerUri, circuitKeys, { fetch: options.fetch, timeoutMs: options.proofTimeoutMs });
     const proofProvider: ProofProvider = {
       supportedEras: prover.supportedEras,
       proveTx: async (tx) => {
@@ -146,6 +179,7 @@ export class LiveHost implements VaultHost {
           return await prover.proveTx(tx);
         } finally {
           this.zk.release();
+          this.sealsZk.release();
           this.log(`  proved in ${((Date.now() - started) / 1000).toFixed(1)} s`);
         }
       },
@@ -156,6 +190,10 @@ export class LiveHost implements VaultHost {
     this.compiled = CompiledContract.make('codicil-vault', VaultContract<CodicilPrivateState>).pipe(
       CompiledContract.withWitnesses(createWitnesses()),
       CompiledContract.withCompiledFileAssets(options.artifactsUrl),
+    );
+    this.sealsCompiled = CompiledContract.make('codicil-seals', SealsContract<RegisterSecrets>).pipe(
+      CompiledContract.withWitnesses(registerWitnesses),
+      CompiledContract.withCompiledFileAssets(options.artifactsUrl.replace(/codicil_vault\/?$/, 'codicil_seals')),
     );
 
     this.providers = {
@@ -236,9 +274,26 @@ export class LiveHost implements VaultHost {
   }
 
   async createVault(config: VaultConfig, options: CreateVaultOptions): Promise<VaultChain> {
+    const record = await this.staged({
+      providers: this.providers, compiled: this.compiled, args: [config], deferOrder: VAULT_DEFER_ORDER, what: 'vault',
+    }, options);
+    return this.openVault(record.address);
+  }
+
+  /**
+   * Deploy a contract in stages, or continue a deployment that was
+   * interrupted: the deploy transaction first, then each circuit left out of
+   * it. Resolves with the finished record.
+   */
+  private async staged(
+    c: { providers: unknown; compiled: unknown; args: unknown[]; deferOrder: readonly string[]; what: string },
+    options: CreateVaultOptions,
+  ): Promise<DeploymentRecord> {
+    if (options.resume?.complete) return options.resume;
     await this.checkProofServer();
-    let record = options.resume && !options.resume.complete ? { ...options.resume } : undefined;
-    const save = async (next: DeploymentRecord) => { record = next; await options.onRecord(next); };
+    let record = options.resume ? { ...options.resume } : undefined;
+    let last: DeploymentRecord | undefined;
+    const save = async (next: DeploymentRecord) => { record = next; last = next; await options.onRecord(next); };
 
     // An interrupted deployment: the chain says how far it got.
     if (record) {
@@ -250,24 +305,24 @@ export class LiveHost implements VaultHost {
       }
       if (onChain) {
         const pending = missingCircuits(onChain, record.deferred);
-        this.log(`resuming the vault at ${record.address}: ${pending.length} of ${record.deferred.length} circuits still to add`);
-        await this.addCircuits(record, pending, save, options);
-        return this.openVault(record.address);
+        this.log(`resuming the ${c.what} at ${record.address}: ${pending.length} of ${record.deferred.length} circuits still to add`);
+        await this.addCircuits(c, record, pending, save, options);
+        return last!;
       }
       this.log(`nothing was deployed at ${record.address}; starting again`);
       record = undefined;
     }
 
-    options.onStage?.({ step: 'deploy', total: 1 + VAULT_DEFER_ORDER.length });
+    options.onStage?.({ step: 'deploy', total: 1 + c.deferOrder.length });
     let planned: DeploymentRecord | undefined;
     const deployed = await deployInStages({
-      providers: this.providers,
-      compiledContract: this.compiled,
-      args: [config],
+      providers: c.providers,
+      compiledContract: c.compiled,
+      args: c.args,
       initialPrivateState: {},
-      deferOrder: VAULT_DEFER_ORDER,
+      deferOrder: c.deferOrder,
       log: this.log,
-      // Written down before anything is sent: from here on the vault can be found again.
+      // Written down before anything is sent: from here on the contract can be found again.
       onPlanned: async ({ address, signingKey, deferred }) => {
         planned = { address, maintenanceKey: JSON.stringify(signingKey), deferred, inserted: [], complete: false };
         options.onStage?.({ step: 'deploy', total: 1 + deferred.length });
@@ -280,12 +335,13 @@ export class LiveHost implements VaultHost {
     const hash = (deployed.deployTx as { txHash?: string }).txHash;
     const current: DeploymentRecord = { ...(planned ?? { address: deployed.address, maintenanceKey: JSON.stringify(deployed.signingKey), deferred: deployed.plan.deferred, inserted: [], complete: false }), deployTxHash: hash };
     await save(current);
-    await this.addCircuits(current, current.deferred, save, options);
-    return this.openVault(current.address);
+    await this.addCircuits(c, current, current.deferred, save, options);
+    return last!;
   }
 
-  /** Add circuits to a deployed vault, one maintenance transaction each, saving after every one. */
+  /** Add circuits to a deployed contract, one maintenance transaction each, saving after every one. */
   private async addCircuits(
+    c: { providers: unknown; compiled: unknown },
     start: DeploymentRecord,
     pending: readonly string[],
     save: (r: DeploymentRecord) => Promise<void>,
@@ -294,12 +350,14 @@ export class LiveHost implements VaultHost {
     let record = start;
     const total = 1 + record.deferred.length;
     if (pending.length > 0) {
-      await this.privateStates.setSigningKey(record.address, JSON.parse(record.maintenanceKey) as MaintenanceKey as never);
+      const key = JSON.parse(record.maintenanceKey) as MaintenanceKey as never;
+      await this.privateStates.setSigningKey(record.address, key);
+      await this.sealsStates.setSigningKey(record.address, key);
     }
     for (const circuit of pending) {
       options.onStage?.({ step: 'insert', circuit, done: total - pending.length + pending.indexOf(circuit), total });
       const [done] = await insertVerifierKeys({
-        providers: this.providers, compiledContract: this.compiled, address: record.address, circuits: [circuit], log: this.log,
+        providers: c.providers, compiledContract: c.compiled, address: record.address, circuits: [circuit], log: this.log,
       });
       record = { ...record, inserted: [...record.inserted.filter((i) => i.circuit !== circuit), { circuit, txHash: done.txHash }] };
       await save(record);
@@ -316,8 +374,7 @@ export class LiveHost implements VaultHost {
       privateStateId: PRIVATE_STATE_ID,
       initialPrivateState: {},
     });
-    const privateStates = this.privateStates.forContract(address);
-    const chain = new LiveVaultChain(
+    return new LiveContract<Ledger, CodicilPrivateState>(
       address,
       vaultLedger(state.data),
       async () => {
@@ -325,20 +382,56 @@ export class LiveHost implements VaultHost {
         if (!next) throw new Error(`the indexer no longer has the vault at ${address}`);
         return vaultLedger(next.data);
       },
-      async (circuitId, privateState, args) => {
-        const call = (handle.callTx as unknown as Record<string, (...a: unknown[]) => Promise<CallResult>>)[circuitId];
-        if (!call) throw new Error(`unknown circuit ${circuitId}`);
-        await privateStates.set(PRIVATE_STATE_ID, privateState);
-        try {
-          return await call(...args);
-        } finally {
-          // Approvals are for one call; do not leave them lying in memory.
-          await privateStates.set(PRIVATE_STATE_ID, {});
-        }
-      },
+      callOn(handle, this.privateStates.forContract(address), PRIVATE_STATE_ID),
       (listener) => this.onStage(listener),
     );
-    return chain;
+  }
+
+  // ─── The seal register ────────────────────────────────────────────────────
+  // A second contract beside the vault (docs/DECISIONS.md D21). Its `handOver`
+  // and `unseal` call the vault, so its providers name the contract at the
+  // vault's address, and the prover finds both contracts' files.
+
+  private sealsProviders(vault: string): SealsProviders {
+    return {
+      ...(this.providers as unknown as SealsProviders),
+      privateStateProvider: this.sealsStates,
+      zkConfigProvider: this.sealsZk,
+      contractModuleProvider: {
+        resolve: (address: string) => (address.toLowerCase() === vault.toLowerCase() ? () => Promise.resolve(vaultModule as never) : undefined),
+      },
+    } as SealsProviders;
+  }
+
+  async createRegister(vault: string, keeperCommit: Uint8Array, options: CreateVaultOptions): Promise<RegisterChain> {
+    const record = await this.staged({
+      providers: this.sealsProviders(vault), compiled: this.sealsCompiled, deferOrder: SEALS_DEFER_ORDER, what: 'seal register',
+      args: [{ bytes: encodeContractAddress(vault) }, keeperCommit],
+    }, options);
+    return this.openRegister(record.address, vault);
+  }
+
+  async openRegister(address: string, vault: string): Promise<RegisterChain> {
+    const state = await this.contractState(address);
+    if (!state) throw new Error(`there is no seal register at ${address} on ${this.networkId}`);
+    const handle = await findDeployedContract(this.sealsProviders(vault), {
+      compiledContract: this.sealsCompiled,
+      contractAddress: address,
+      privateStateId: SEALS_STATE_ID,
+      initialPrivateState: {},
+    });
+    const chain = new LiveContract<SealsLedger, RegisterSecrets>(
+      address,
+      sealsLedger(state.data),
+      async () => {
+        const next = await this.contractState(address);
+        if (!next) throw new Error(`the indexer no longer has the seal register at ${address}`);
+        return sealsLedger(next.data);
+      },
+      callOn(handle, this.sealsStates.forContract(address), SEALS_STATE_ID),
+      (listener) => this.onStage(listener),
+    );
+    return Object.assign(chain, { vault });
   }
 }
 
@@ -354,22 +447,38 @@ interface CallResult {
   calls?: { contractAddress?: string; circuitId?: string }[];
 }
 
-class LiveVaultChain implements VaultChain {
+/** Send one circuit call through a Midnight.js handle, with exactly the secrets it is given. */
+function callOn<S>(handle: unknown, privateStates: ContractPrivateStates<string, S>, id: string) {
+  return async (circuitId: string, privateState: S, args: unknown[]): Promise<CallResult> => {
+    const call = ((handle as { callTx: unknown }).callTx as Record<string, (...a: unknown[]) => Promise<CallResult>>)[circuitId];
+    if (!call) throw new Error(`unknown circuit ${circuitId}`);
+    await privateStates.set(id, privateState);
+    try {
+      return await call(...args);
+    } finally {
+      // Secrets are for one call; do not leave them lying in memory.
+      await privateStates.set(id, {} as S);
+    }
+  };
+}
+
+/** One contract on the network: its ledger as last read, read again while someone watches it. */
+class LiveContract<L, S> {
   private readonly listeners = new Set<() => void>();
   private timer?: ReturnType<typeof setInterval>;
-  private current: Ledger;
+  private current: L;
 
   constructor(
     readonly address: string,
-    initial: Ledger,
-    private readonly read: () => Promise<Ledger>,
-    private readonly submit: (circuitId: string, privateState: CodicilPrivateState, args: unknown[]) => Promise<CallResult>,
+    initial: L,
+    private readonly read: () => Promise<L>,
+    private readonly submit: (circuitId: string, privateState: S, args: unknown[]) => Promise<CallResult>,
     readonly onStage: (listener: StageListener) => () => void,
   ) {
     this.current = initial;
   }
 
-  get ledger(): Ledger {
+  get ledger(): L {
     return this.current;
   }
 
@@ -377,7 +486,7 @@ class LiveVaultChain implements VaultChain {
     return Math.floor(Date.now() / 1000);
   }
 
-  async call(circuitId: string, privateState: CodicilPrivateState, ...args: unknown[]): Promise<CallOutcome> {
+  async call(circuitId: string, privateState: S, ...args: unknown[]): Promise<CallOutcome> {
     const r = await this.submit(circuitId, privateState, args);
     if (r.public.status !== 'SucceedEntirely') throw new Error(`the transaction was included but ended as ${r.public.status}`);
     await this.refresh();
@@ -390,7 +499,7 @@ class LiveVaultChain implements VaultChain {
     };
   }
 
-  async refresh(): Promise<Ledger> {
+  async refresh(): Promise<L> {
     this.current = await this.read();
     this.listeners.forEach((fn) => fn());
     return this.current;
@@ -398,7 +507,7 @@ class LiveVaultChain implements VaultChain {
 
   subscribe(listener: () => void): () => void {
     this.listeners.add(listener);
-    // Someone else's transaction (a guardian's vote, an heir starting the countdown) shows up on the next poll.
+    // Someone else's transaction (a guardian's vote, a piece handed over) shows up on the next poll.
     this.timer ??= setInterval(() => { void this.refresh().catch(() => undefined); }, POLL_MS);
     return () => {
       this.listeners.delete(listener);

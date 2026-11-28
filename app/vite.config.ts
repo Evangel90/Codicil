@@ -2,17 +2,18 @@
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import wasm from 'vite-plugin-wasm';
-import { serveArtifacts } from './zk-server.js';
+import { serveAllArtifacts } from './zk-server.js';
 
 /**
  * Live mode fetches each circuit's proving key when it needs it, from
- * `/zk/codicil_vault/`. The dev and preview servers serve them straight from
- * `contracts/managed/codicil_vault`, where `npm run compile:full` writes them:
+ * `/zk/codicil_vault/` (and the seal register's from `/zk/codicil_seals/`). The
+ * dev and preview servers serve them straight from `contracts/managed`, where
+ * `npm run compile:full` writes them:
  * 2.7 GB that should not be copied into every build. A static deployment has
  * to publish that folder at the same path itself.
  */
 function zkArtifacts(): Plugin {
-  const handler = serveArtifacts();
+  const handler = serveAllArtifacts();
   return {
     name: 'codicil-zk-artifacts',
     configureServer(server) { server.middlewares.use(handler); },

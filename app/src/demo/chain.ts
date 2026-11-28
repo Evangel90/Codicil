@@ -16,6 +16,7 @@
 import {
   createCircuitContext,
   createConstructorContext,
+  encodeContractAddress,
   sampleContractAddress,
   type ChargedState,
   type CircuitContext,
@@ -28,10 +29,13 @@ import {
 } from '@midnight-ntwrk/compact-runtime';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
+import * as sealsModule from '@codicil/contracts/seals';
 import * as vaultModule from '@codicil/contracts/vault';
 import { ledger, type Ledger, type VaultConfig } from '@codicil/contracts/vault';
-import { createWitnesses, vaultEventName, type CodicilPrivateState } from '@codicil/sdk';
-import type { CallOutcome, CircuitRun, CreateVaultOptions, VaultChain, VaultHost } from '../chain/types.js';
+import { createWitnesses, sealsWitnesses, vaultEventName, type CodicilPrivateState, type SealsLedger } from '@codicil/sdk';
+import type {
+  CallOutcome, CircuitRun, CreateVaultOptions, RegisterChain, RegisterSecrets, VaultChain, VaultHost,
+} from '../chain/types.js';
 import { installBufferShim } from './buffer-shim.js';
 import { VERIFIER_KEY_TEMPLATE_BASE64 } from './verifier-template.js';
 
@@ -155,7 +159,22 @@ export class DemoChain implements VaultChain, ContractStateProvider, ContractMod
    * contract's circuit runs too, against its current state, and every contract
    * the transaction touched is committed together. Nothing changes on failure.
    */
-  async callContract(
+  callContract(
+    address: ContractAddress,
+    circuitId: string,
+    opts: { witnesses?: object; privateState?: unknown },
+    ...args: unknown[]
+  ): Promise<CallOutcome> {
+    // Transactions land one after another, as on a network: two people acting
+    // at once must not both build on the same state and lose one's change.
+    const run = this.queue.then(() => this.runCall(address, circuitId, opts, ...args));
+    this.queue = run.then(() => undefined, () => undefined);
+    return run;
+  }
+
+  private queue: Promise<void> = Promise.resolve();
+
+  private async runCall(
     address: ContractAddress,
     circuitId: string,
     opts: { witnesses?: object; privateState?: unknown },
@@ -200,6 +219,27 @@ export class DemoChain implements VaultChain, ContractStateProvider, ContractMod
   }
 }
 
+/** A seal register on the in-memory chain, next to its vault. */
+class MemoryRegister implements RegisterChain {
+  constructor(private readonly chain: DemoChain, readonly address: string, readonly vault: string) {}
+
+  get ledger(): SealsLedger {
+    return sealsModule.ledger(this.chain.ledgerOf(this.address));
+  }
+
+  call(circuitId: string, secrets: RegisterSecrets, ...args: unknown[]): Promise<CallOutcome> {
+    return this.chain.callContract(this.address, circuitId, { witnesses: sealsWitnesses(secrets.keeperSecret, { passkey: secrets.passkey }) }, ...args);
+  }
+
+  async refresh(): Promise<SealsLedger> {
+    return this.ledger;
+  }
+
+  subscribe(listener: () => void): () => void {
+    return this.chain.subscribe(listener);
+  }
+}
+
 /**
  * The in-memory chain as a place vaults live: what the live store runs on in
  * its unit tests, with `now` set by the test instead of a wall clock.
@@ -209,6 +249,8 @@ export class MemoryHost implements VaultHost {
   readonly networkId = 'memory';
   readonly tokenColor: Uint8Array;
   private readonly vaults = new Map<string, DemoChain>();
+  /** Each register's address, and the vault it sits beside. */
+  private readonly registers = new Map<string, string>();
   private clock: number;
 
   constructor(now: number, tokenColor: Uint8Array = new Uint8Array(32).fill(7)) {
@@ -242,6 +284,21 @@ export class MemoryHost implements VaultHost {
     const chain = this.vaults.get(address);
     if (!chain) throw new Error(`there is no vault at ${address}`);
     return chain;
+  }
+
+  async createRegister(vault: string, keeperCommit: Uint8Array, options: CreateVaultOptions): Promise<RegisterChain> {
+    if (options.resume && this.registers.has(options.resume.address)) return this.openRegister(options.resume.address, vault);
+    const chain = await this.openVault(vault);
+    options.onStage?.({ step: 'deploy', total: 1 });
+    const address = await chain.deployContract('codicil_seals', sealsModule, sealsWitnesses(), { bytes: encodeContractAddress(vault) }, keeperCommit);
+    this.registers.set(address, vault);
+    await options.onRecord({ address, maintenanceKey: '', deferred: [], inserted: [], complete: true });
+    return new MemoryRegister(chain, address, vault);
+  }
+
+  async openRegister(address: string, vault: string): Promise<RegisterChain> {
+    if (this.registers.get(address) !== vault) throw new Error(`there is no seal register at ${address} beside that vault`);
+    return new MemoryRegister(await this.openVault(vault), address, vault);
   }
 
   /** Nothing can stand in the way of a call here: no proof server, no wallet. */

@@ -28,7 +28,7 @@
 import {
   CostModel, createCheckPayload, createProvingPayload, parseCheckResult, type ProvingProvider,
 } from '@midnight-ntwrk/midnight-js-protocol/v9';
-import { createLedger9ProofProvider, type ProofProvider } from '@midnight-ntwrk/midnight-js/types';
+import { createLedger9ProofProvider, hashVerifierKey, parseContractKeyLocation, type ProofProvider } from '@midnight-ntwrk/midnight-js/types';
 
 /** The three files a proof needs, by circuit. */
 export interface KeySource {
@@ -39,6 +39,48 @@ export interface KeySource {
   getProverKeyBlob?(circuit: string): Promise<Blob>;
   /** Called when the proving key is no longer needed in memory. */
   release?(circuit: string): void;
+}
+
+/**
+ * One key source for several contracts. A transaction names each proof's
+ * circuit by its key location, `contract:<address>/<circuit>?vk=<hash>`, and a
+ * call into another contract (the seal register asking the vault) carries a
+ * proof for each. The location's verifier key hash says which contract's
+ * files to use; a bare circuit name goes to the first source.
+ */
+export function keysByLocation(sources: readonly KeySource[]): KeySource {
+  if (sources.length === 0) throw new Error('no key sources');
+  const found = new Map<string, Promise<{ source: KeySource; circuit: string }>>();
+  const find = (location: string): Promise<{ source: KeySource; circuit: string }> => {
+    const parsed = parseContractKeyLocation(location);
+    if (!parsed) return Promise.resolve({ source: sources[0], circuit: location });
+    let hit = found.get(location);
+    if (!hit) {
+      hit = (async () => {
+        for (const source of sources) {
+          const key = await source.getVerifierKey(parsed.circuitId).catch(() => undefined);
+          if (key && hashVerifierKey(key) === parsed.verifierKeyHash) return { source, circuit: parsed.circuitId };
+        }
+        throw new Error(`this app has no circuit files for ${parsed.circuitId} with the key the network holds`);
+      })();
+      hit.catch(() => found.delete(location));
+      found.set(location, hit);
+    }
+    return hit;
+  };
+  return {
+    getProverKey: async (c) => { const f = await find(c); return f.source.getProverKey(f.circuit); },
+    getVerifierKey: async (c) => { const f = await find(c); return f.source.getVerifierKey(f.circuit); },
+    getZKIR: async (c) => { const f = await find(c); return f.source.getZKIR(f.circuit); },
+    getProverKeyBlob: async (c) => {
+      const f = await find(c);
+      return f.source.getProverKeyBlob ? f.source.getProverKeyBlob(f.circuit) : new Blob([await f.source.getProverKey(f.circuit) as BlobPart]);
+    },
+    release: (c) => {
+      const parsed = parseContractKeyLocation(c);
+      for (const source of sources) source.release?.(parsed?.circuitId ?? c);
+    },
+  };
 }
 
 /** Keys at least this large are sent as a Blob spliced into the request; smaller ones the ledger packs itself. */

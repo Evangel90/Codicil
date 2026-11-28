@@ -2,7 +2,7 @@
 // Copyright 2026 The Codicil Authors
 //
 // Serves the compiler's output for the vault (`contracts/managed/codicil_vault`)
-// over HTTP, so the app's live mode can fetch each circuit's keys when it
+// and the seal register (`contracts/managed/codicil_seals`) over HTTP, so the app's live mode can fetch each circuit's keys when it
 // needs them. Used by the Vite dev and preview servers (vite.config.ts) and by
 // the end-to-end script, which fetches the keys exactly as a browser would.
 //
@@ -19,6 +19,8 @@ import { fileURLToPath } from 'node:url';
 export const VAULT_ARTIFACTS_DIR = fileURLToPath(new URL('../contracts/managed/codicil_vault', import.meta.url));
 /** Where the app looks for the artifacts, relative to its own origin. */
 export const ZK_ROUTE = '/zk/codicil_vault';
+export const SEALS_ARTIFACTS_DIR = fileURLToPath(new URL('../contracts/managed/codicil_seals', import.meta.url));
+export const SEALS_ZK_ROUTE = '/zk/codicil_seals';
 
 const ALLOWED = /^\/(keys\/[A-Za-z0-9_]+\.(?:prover|verifier)|zkir\/[A-Za-z0-9_]+\.bzkir|compiler\/contract-info\.json)$/;
 
@@ -54,4 +56,11 @@ export function serveArtifacts(dir: string = VAULT_ARTIFACTS_DIR, route: string 
     if (req.method === 'HEAD') { res.end(); return; }
     createReadStream(file).on('error', () => res.destroy()).pipe(res);
   };
+}
+
+/** Both contracts' artifacts, each at its own route: what the dev server, the preview server and the scripts serve. */
+export function serveAllArtifacts() {
+  const vault = serveArtifacts(VAULT_ARTIFACTS_DIR, ZK_ROUTE);
+  const seals = serveArtifacts(SEALS_ARTIFACTS_DIR, SEALS_ZK_ROUTE);
+  return (req: IncomingMessage, res: ServerResponse, next?: () => void): void => vault(req, res, () => seals(req, res, next));
 }

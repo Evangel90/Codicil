@@ -14,7 +14,7 @@
 // run unchanged on a network.
 
 import type { Ledger, VaultConfig } from '@codicil/contracts/vault';
-import type { CodicilPrivateState } from '@codicil/sdk';
+import type { CodicilPrivateState, PasskeyOwner, SealsLedger } from '@codicil/sdk';
 
 /** One circuit a transaction ran. */
 export interface CircuitRun {
@@ -117,6 +117,28 @@ export interface CreateVaultOptions {
   onStage?: (stage: DeployStage) => void;
 }
 
+/**
+ * What a call to a seal register may need from this device: the keeper's
+ * secret (only the owner's device has it), and the owner's key and salt for
+ * the proof of whose register it is. `handOver` needs neither.
+ */
+export interface RegisterSecrets {
+  keeperSecret?: Uint8Array;
+  passkey?: PasskeyOwner;
+}
+
+/** A seal register deployed beside a vault (docs/DECISIONS.md D21). */
+export interface RegisterChain {
+  readonly address: string;
+  /** The vault it asks before it accepts a piece. */
+  readonly vault: string;
+  readonly ledger: SealsLedger;
+  /** Run a register circuit. A call that asks the vault runs the vault's circuit too, in the same transaction. */
+  call(circuitId: string, secrets: RegisterSecrets, ...args: unknown[]): Promise<CallOutcome>;
+  refresh(): Promise<SealsLedger>;
+  subscribe(listener: () => void): () => void;
+}
+
 /** Somewhere vaults live: the in-memory demo chain, or a Midnight network. */
 export interface VaultHost {
   readonly kind: 'memory' | 'network';
@@ -137,4 +159,11 @@ export interface VaultHost {
   preflight?(): Promise<void>;
   /** Be told what the transaction in hand is doing, while a vault is being created. */
   onStage?(listener: StageListener): () => void;
+  /**
+   * Deploy a seal register beside the vault at `vault`, kept by whoever holds
+   * the secret behind `keeperCommit`. Can be continued like a vault's deployment.
+   */
+  createRegister?(vault: string, keeperCommit: Uint8Array, options: CreateVaultOptions): Promise<RegisterChain>;
+  /** Attach to a register that exists. Rejects if there is none at `address`. */
+  openRegister?(address: string, vault: string): Promise<RegisterChain>;
 }

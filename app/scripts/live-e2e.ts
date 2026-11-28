@@ -44,7 +44,7 @@ import { readWithCode } from '../src/live/keyring.js';
 import type { OwnerRecord, RecordStorage } from '../src/live/records.js';
 import { CLOCK_MARGIN, LiveStore, MINUTE, type HeirView, type LiveSnapshot, type OwnerView } from '../src/live/store.js';
 import { formatDust, formatNight, STAR_PER_NIGHT } from '../src/live/wallet.js';
-import { hasProvingKeys, serveArtifacts, VAULT_ARTIFACTS_DIR, ZK_ROUTE } from '../zk-server.js';
+import { hasProvingKeys, serveAllArtifacts, ZK_ROUTE } from '../zk-server.js';
 import { HeadlessWallet } from './headless-wallet.js';
 
 // ─── Output: timestamps, and no secret ever reaches the terminal ────────────
@@ -184,7 +184,7 @@ async function main(): Promise<number> {
   const rows: Row[] = existsSync(files.rows) ? JSON.parse(readFileSync(files.rows, 'utf8')) as Row[] : [];
 
   // The circuit keys, over HTTP, exactly as the app's own server gives them to a browser.
-  const server = createServer(serveArtifacts(VAULT_ARTIFACTS_DIR, ZK_ROUTE));
+  const server = createServer(serveAllArtifacts());
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   const artifactsUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}${ZK_ROUTE}`;
 
