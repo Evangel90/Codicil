@@ -37,7 +37,7 @@ import { deployInStages, insertVerifierKeys, missingCircuits, VAULT_DEFER_ORDER,
 import type {
   CallOutcome, CallStage, CreateVaultOptions, DeploymentRecord, RegisterChain, RegisterSecrets, StageListener, VaultChain, VaultHost,
 } from '../chain/types.js';
-import { ProofServerDown, WrongNetwork } from './problems.js';
+import { NotConfirmed, ProofServerDown, WrongNetwork } from './problems.js';
 import { keysByLocation, proofServerProofProvider } from './prover.js';
 import type { WalletAdapter, WalletServices } from './wallet.js';
 import type { KeySource } from './prover.js';
@@ -72,6 +72,40 @@ const registerWitnesses: SealsWitnesses<RegisterSecrets> = {
   ownerEdSalt: (ctx) => sealsWitnesses().ownerEdSalt(ctx) as [RegisterSecrets, Uint8Array],
 };
 
+/**
+ * Waiting for the indexer to confirm a transaction, without hanging forever.
+ * Midnight.js waits indefinitely unless told otherwise, and on Preview a wait
+ * that began during an indexer outage never ended although the transaction
+ * had landed (28 Nov 2026). Each wait here is a fresh one every
+ * `attemptMs`, and after `totalMs` the call fails with `NotConfirmed`.
+ */
+export function patientWatches(provider: PublicDataProvider, o: { attemptMs?: number; totalMs?: number } = {}): PublicDataProvider {
+  const attemptMs = o.attemptMs ?? 3 * 60_000;
+  const totalMs = o.totalMs ?? 20 * 60_000;
+  const patient = (watch: (target: never, options?: { maxWaitMs?: number }) => Promise<unknown>) =>
+    async (target: never, options?: { maxWaitMs?: number }): Promise<unknown> => {
+      if (options?.maxWaitMs !== undefined) return watch(target, options);
+      const deadline = Date.now() + totalMs;
+      for (;;) {
+        const left = deadline - Date.now();
+        try {
+          return await watch(target, { ...options, maxWaitMs: Math.max(1, Math.min(attemptMs, left)) });
+        } catch (e) {
+          if ((e as { code?: string })?.code !== 'MIDNIGHT_JS_PR_WATCH_TIMED_OUT') throw e;
+          if (Date.now() >= deadline - 50) throw Object.assign(new NotConfirmed(Math.round(totalMs / 60_000)), { cause: e });
+        }
+      }
+    };
+  return new Proxy(provider, {
+    get(target, prop) {
+      const value = Reflect.get(target, prop, target) as unknown;
+      if (typeof value !== 'function') return value;
+      const bound = (value as (...a: unknown[]) => unknown).bind(target);
+      return prop === 'watchForTxData' || prop === 'watchForDeployTxData' ? patient(bound as never) : bound;
+    },
+  });
+}
+
 export interface LiveHostOptions {
   wallet: WalletAdapter;
   /** Where `contracts/managed/codicil_vault` is served, e.g. `${origin}/zk/codicil_vault`. */
@@ -80,6 +114,8 @@ export interface LiveHostOptions {
   sealsArtifactsUrl?: string;
   /** Keeps downloaded proving keys between visits. */
   artifactCache?: ArtifactCache;
+  /** How long to wait for the network to confirm a transaction (see `patientWatches`). */
+  watch?: { attemptMs?: number; totalMs?: number };
   /** The networks the app works on; a wallet on any other is refused. */
   allowedNetworks?: readonly string[];
   /** A proof can take a minute on a laptop; give up after this long. */
@@ -161,7 +197,7 @@ export class LiveHost implements VaultHost {
     this.sealsZk = new HttpZkConfigProvider<SealsCircuit>(
       options.sealsArtifactsUrl ?? options.artifactsUrl.replace(/codicil_vault\/?$/, 'codicil_seals'), zkOptions,
     );
-    this.publicData = indexerPublicDataProvider({ queryURL: services.indexerUri, subscriptionURL: services.indexerWsUri });
+    this.publicData = patientWatches(indexerPublicDataProvider({ queryURL: services.indexerUri, subscriptionURL: services.indexerWsUri }), options.watch);
 
     // Our own client for the proof server: Midnight.js's holds a 448 MB proving key
     // in memory several times over, which a browser tab does not survive (prover.ts).

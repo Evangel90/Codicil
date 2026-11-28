@@ -64,6 +64,12 @@ export class WrongNetwork extends Error {
   constructor(readonly actual: string, readonly expected: readonly string[]) { super(`the wallet is on ${actual || 'another network'}, not ${expected.join(' or ')}`); }
 }
 
+/** The network did not confirm a transaction within the wait the app allows. It may still land. */
+export class NotConfirmed extends Error {
+  override name = 'NotConfirmed';
+  constructor(readonly minutes: number) { super(`the network did not confirm the transaction within ${minutes} minutes`); }
+}
+
 export class ProofServerDown extends Error {
   override name = 'ProofServerDown';
   constructor(readonly url: string) { super(`no proof server answered at ${url}`); }
@@ -167,6 +173,13 @@ export function describeProblem(e: unknown, ctx: ProblemContext = {}): Problem {
       kind: 'wrong-network', title: `Switch ${wallet} to a Midnight test network`,
       body: `${e.actual ? `Your wallet is on ${cap(e.actual)}. ` : ''}This version of Codicil runs on Midnight's test networks only: ${names}. In Lace, open Settings, then Network, choose one of them, and connect again. Preview is the quicker one to start on: a new wallet is ready there in minutes.`,
       retry: true,
+    };
+  }
+  if (e instanceof NotConfirmed) {
+    return {
+      kind: 'network', title: 'The network has not confirmed it yet',
+      body: `The transaction was sent, but the network did not confirm it within ${e.minutes} minutes. It may still land. Reload this page in a few minutes and check before you try again: the app reads what is on the chain, so nothing is done twice by reloading.`,
+      detail, retry: false,
     };
   }
   if (e instanceof ProofServerDown) {

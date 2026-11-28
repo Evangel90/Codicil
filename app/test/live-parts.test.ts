@@ -17,9 +17,10 @@ import { DemoChain, MemoryHost } from '../src/demo/chain.js';
 import { approveWithPasskey, createDemoPasskey } from '../src/demo/passkey.js';
 import { decodeJson, encodeJson, fromBase64Url, toBase64Url } from '../src/live/codec.js';
 import { readWithCode } from '../src/live/keyring.js';
+import { patientWatches } from '../src/live/live-chain.js';
 import { connectLace, findWallets, NIGHT_TOKEN, pickWallet } from '../src/live/lace.js';
 import {
-  describeProblem, errorChain, InputProblem, nodeReason, NoWallet, OldWallet, ProofServerDown, walletReadiness, WrongNetwork,
+  describeProblem, errorChain, InputProblem, nodeReason, NotConfirmed, NoWallet, OldWallet, ProofServerDown, walletReadiness, WrongNetwork,
 } from '../src/live/problems.js';
 import {
   decodeKit, decodeRecords, encodeRecords, exportBackup, importBackup, kitLink, memoryStorage, mergeRecords,
@@ -526,6 +527,41 @@ describe('asking the proof server, without a 448 MB key in memory', () => {
     expect(describeProblem(refused)).toMatchObject({ kind: 'proof-server', title: 'The proof could not be made' });
     const absent = proofServerProver('http://localhost:6300', keys, { fetch: (async () => { throw new TypeError('Failed to fetch'); }) as typeof fetch });
     expect(describeProblem(await absent.check(preimage, 'deposit').catch((e: unknown) => e))).toMatchObject({ kind: 'proof-server' });
+  });
+});
+
+describe('waiting for the network to confirm', () => {
+  const timedOut = () => Object.assign(new Error('timed out'), { code: 'MIDNIGHT_JS_PR_WATCH_TIMED_OUT' });
+
+  it('starts a fresh wait when one goes quiet, and passes everything else through', async () => {
+    const asked: (number | undefined)[] = [];
+    const provider = {
+      label: 'indexer',
+      async watchForTxData(_id: string, o?: { maxWaitMs?: number }) {
+        asked.push(o?.maxWaitMs);
+        if (asked.length < 3) throw timedOut();
+        return { txHash: 'ab' };
+      },
+      async queryContractState() { return this.label; },
+    };
+    const patient = patientWatches(provider as never, { attemptMs: 1000, totalMs: 60_000 });
+    expect(await patient.watchForTxData('ab' as never)).toEqual({ txHash: 'ab' });
+    expect(asked).toEqual([1000, 1000, 1000]);
+    // Other methods keep their own `this`.
+    expect(await patient.queryContractState('cd' as never)).toBe('indexer');
+  });
+
+  it('gives up with words for the person, and keeps a bound the caller set', async () => {
+    const provider = { async watchForTxData(_id: string, o?: { maxWaitMs?: number }) { await new Promise((r) => setTimeout(r, o?.maxWaitMs ?? 0)); throw timedOut(); } };
+    const patient = patientWatches(provider as never, { attemptMs: 5, totalMs: 30 });
+    const e = await patient.watchForTxData('ab' as never).catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(NotConfirmed);
+    expect(describeProblem(e)).toMatchObject({ kind: 'network', title: 'The network has not confirmed it yet', retry: false });
+    // A caller's own bound is theirs: one wait, and its own error.
+    await expect(patient.watchForTxData('ab' as never, { maxWaitMs: 5 })).rejects.toThrow('timed out');
+    // Any other failure is not waited out.
+    const broken = patientWatches({ async watchForTxData() { throw new Error('refused'); } } as never, { attemptMs: 5, totalMs: 30 });
+    await expect(broken.watchForTxData('ab' as never)).rejects.toThrow('refused');
   });
 });
 
