@@ -77,8 +77,7 @@ Stated plainly, so nobody relies on it for more than it is.
   the same line, ran at 0.6 to 1 MB/s. The cause is not established.
 - **From the hosted address, Chrome asks before the app may call a proof server on your computer.**
   Until the person chooses Allow, the request is refused and the app can only tell that nothing
-  answered. The message for that case now says so; the hosted copy does not have that sentence
-  until it is next rebuilt.
+  answered. The message for that case says so.
 - **A private window will not keep the 448 MB key.** Chromium refuses to cache a file that large
   there. The app then holds it in memory for that visit and fetches it again on the next.
 - **In a browser it has run on Preview only.** From a script it also ran on Preprod. Nothing in it
