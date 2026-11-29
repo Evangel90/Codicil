@@ -27,7 +27,7 @@ simulator tests in `test/`.
 | V13 | Events visible | **PASS** (simulator 2026-11-23; read from the Preprod indexer 2026-11-26, V14) | 2026-11-26 |
 | V14 | End-to-end on Preprod | **PASS** on Preprod and Preview: 10 transactions each. The vault has to deploy in stages ([D19](DECISIONS.md)) | 2026-11-26 |
 | V15 | Curve25519 Montgomery ⇄ Edwards | **PASS** | 2026-11-23 |
-| Live | The web app's live mode on a network | **PARTLY**: its store and chain code ran end to end on Preview from a script. In a browser a vault was created and funded, then the first check-in crashed the tab; the fix is not yet run on a network. Not run on Preprod or with Lace ([below](#live-mode-on-a-network-2026-11-26)) | 2026-11-26 |
+| Live | The web app's live mode on a network | **PARTLY**: its store and chain code ran end to end on Preview from a script. In a browser a vault was created and funded, then the first check-in crashed the tab; the fix is not yet run on a network. Not run on Preprod. With the Lace extension, by hand: it connects and Face ID works, and no transaction has been sent ([below](#live-mode-on-a-network-2026-11-26)) | 2026-11-26 |
 
 ---
 
@@ -422,9 +422,14 @@ at the same moment (Docker reported exit code 137).
 Preprod (above). Nothing in the live code is specific to a network: it takes the network and its
 services from the wallet.
 
-**Never run at all:** the Lace extension. Everything behind the wallet boundary ran; the adapter
+**The Lace extension: connected by hand, no transaction yet (2026-11-29).** At
+`https://use-codicil.vercel.app`, the project's owner ran live mode with the Lace extension and
+Face ID. Lace connected and Face ID worked. The wallet held no DUST, so the run stopped before its
+first transaction: none was sent. This is a report of a run by hand, with no transcript. Before
+it, the extension had never been run at all. Everything behind the wallet boundary ran; the adapter
 for the real extension ([`app/src/live/lace.ts`](../app/src/live/lace.ts)) is written from the DApp
-connector 4.1.0 types and exercised only against stand-ins with that shape.
+connector 4.1.0 types, and its balancing, signing and submitting are still exercised only against
+stand-ins with that shape.
 
 **To finish this gate:** start the proof server again (give Docker more than 8 GB if you can), then
 `MIDNIGHT_NETWORK=preview npm run live:e2e -- --fresh`, the same with `MIDNIGHT_NETWORK=preprod`,

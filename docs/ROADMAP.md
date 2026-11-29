@@ -11,7 +11,7 @@ results are written down ([VALIDATION.md](VALIDATION.md), [DECISIONS.md](DECISIO
 | 1 | Vault core: check-ins by passkey and wallet, timeout, release, claim, events | Full compile with proving keys; tests; CI green | ✅ |
 | 2 | Multi-heir will: shares, tranches, backup heirs, will updates, payout maths | Simulator and property tests | ✅ Property tests found and fixed a design flaw (D9) |
 | 3 | Hidden k-of-n guardians, veto, attestation trigger | Tests; threat model | ✅ 12 circuits full-compiled; [THREAT_MODEL.md](THREAT_MODEL.md) |
-| 4 | Web app with an end-to-end demo | Full lifecycle in the UI; browser tests | ✅ In-browser demo of the real contract. 🟡 Live mode (`#/app`): built, run end to end on Preview from a script; a browser check-in and Lace itself still to be proven |
+| 4 | Web app with an end-to-end demo | Full lifecycle in the UI; browser tests | ✅ In-browser demo of the real contract. 🟡 Live mode (`#/app`): built, run end to end on Preview from a script; by hand at the hosted address Lace connects and Face ID works; a transaction approved in Lace and a browser check-in still to be proven |
 | 5 | Cross-contract `isReleased` hook and the inheritable escrow | Multi-contract test; a Preprod transaction | ✅ Simulator, and a Preprod transaction with two proofs ([VALIDATION.md](VALIDATION.md) V14) |
 | 6 | Docs, pitch, blog post | README and docs complete; deck and video | 🟡 Docs done; deck, video and blog in progress |
 | 7 | Stretch (below) | Each with tests and docs | ⚪ |
@@ -28,12 +28,14 @@ results are written down ([VALIDATION.md](VALIDATION.md), [DECISIONS.md](DECISIO
    store and chain code ran end to end on Preview with a wallet built from a seed. What it does not
    do yet is listed [below](#live-mode-what-it-does-not-do-yet).
 4. **Finish proving live mode**: a check-in from a browser with the app's own proof client, a run on
-   Preprod, and a first run with the Lace extension by hand, with fixes for whatever they show.
+   Preprod, and a first transaction approved in the Lace extension (by hand it connects; the first
+   run had no DUST for the fee), with fixes for whatever they show.
 5. **Partly done: hosting.** The app is at [use-codicil.vercel.app](https://use-codicil.vercel.app),
    built from a copy of the vault compiled for that address ([D12](DECISIONS.md),
    [deploy/README.md](../deploy/README.md)), so the guided demo checks in with a real passkey there.
-   The proving keys are served from a second free site, so live mode there can fetch them. It has
-   not been run there by hand yet: see [the hosted app](#the-hosted-app-what-is-next).
+   The proving keys are served from a second free site, so live mode there can fetch them. By
+   hand, Lace connects and Face ID works there; no transaction has been sent from it yet: see
+   [the hosted app](#the-hosted-app-what-is-next).
 6. ~~**Heirs create their own keys** on their own devices, and send the owner only a commitment.~~
    Done in live mode ([D22](DECISIONS.md)): heirs and guardians answer an invitation with a reply,
    and the owner seals their letter to them. The guided demo still makes them on the owner's device.
@@ -55,8 +57,11 @@ results are written down ([VALIDATION.md](VALIDATION.md), [DECISIONS.md](DECISIO
 
 Stated plainly, so nobody relies on it for more than it is.
 
-- **It has not been run with the Lace extension.** The whole flow ran on Preview with a wallet built
-  from a seed. The adapter for the real extension ([`app/src/live/lace.ts`](../app/src/live/lace.ts))
+- **No transaction has been approved in the Lace extension.** The whole flow ran on Preview with a
+  wallet built from a seed. With the extension itself, by hand at the hosted address on
+  29 November 2026, Lace connected and Face ID worked, and the run stopped before its first
+  transaction because the wallet held no DUST. So connecting is proven, and balancing, signing and
+  submitting through Lace are not. The adapter ([`app/src/live/lace.ts`](../app/src/live/lace.ts))
   is written from the DApp connector 4.1.0 types. In particular, how Lace answers `connect` when it
   is on a different network than the one asked for is an assumption.
 - **A check-in from a browser has not succeeded on a network yet.** The first attempt crashed the
@@ -125,8 +130,9 @@ In order:
    live mode, not to run it for the public. Before then the keys need a host that does not meter
    traffic this tightly (object storage with free egress is the first thing to look into), or the
    server in item 3.
-2. **Prove live mode by hand at the hosted address**: Lace itself, a real Face ID, a check-in
-   from a browser. None of the three has been done anywhere yet (above).
+2. **Prove live mode by hand at the hosted address.** Started on 29 November 2026: Lace connected
+   and a real Face ID worked. The wallet had no DUST, so no transaction was sent. What is left
+   needs only a wallet with DUST: seal a vault through Lace, then check in from the browser.
 3. **A hosted proof server**, so a person needs only Lace and their face. This is the step that
    costs money: a proof needs a machine with gigabytes of memory, for as long as the service runs.
    [`deploy/proof-server`](../deploy/proof-server/README.md) is ready and ran a vault's whole life on

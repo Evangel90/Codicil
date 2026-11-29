@@ -59,9 +59,11 @@ Wave 3, in progress. Test networks only, and unaudited.
   after the release, guardians' apps hand their pieces over by themselves and the heir's app opens it.
 - **Hosted:** the app is at [use-codicil.vercel.app](https://use-codicil.vercel.app), built from a
   copy of the vault compiled for that address, so passkeys work there. The nine browser tests of
-  the guided demo pass against it. [What is hosted](#the-hosted-app).
-- **Not done yet:** live mode has not been run with the Lace extension itself, and a check-in from
-  a browser is not yet proven on a network. Sealed messages in live mode are tested on the
+  the guided demo pass against it. In live mode there, by hand, the Lace extension connects and
+  Face ID works. [What is hosted](#the-hosted-app).
+- **Not done yet:** no transaction has been approved in the Lace extension itself: the first run
+  by hand stopped at the fee, because the wallet held no DUST. A check-in from a browser is not
+  yet proven on a network. Sealed messages in live mode are tested on the
   in-memory chain only. Public disclosures and the canary are created in the guided demo only.
 
 See [What changed this Wave](#what-changed-this-wave). Demo video and deck: *coming*.
@@ -237,9 +239,12 @@ npm run dev                               # then open http://localhost:5173/#/ap
   the tab: Midnight.js's proof client holds the 448 MB proving key in memory several times over.
   The app now has its own proof client that never holds it, tested offline byte for byte. **It has
   not yet made a proof on a network**, so a check-in from a browser is unproven.
-- The live code has **not been run on Preprod** (the contract itself has, from the script), and
-  **not with the Lace extension**, which our tooling cannot click; that path is written from the
-  DApp connector's published types.
+- With the **Lace extension** itself, by hand at the hosted address (29 November 2026): Lace
+  connected and Face ID worked. The wallet held no DUST, the token that pays fees, so the run
+  stopped before its first transaction. A transaction approved in Lace is the step still unproven.
+  Our tooling cannot click the extension, and that part of the adapter is written from the DApp
+  connector's published types.
+- The live code has **not been run on Preprod** (the contract itself has, from the script).
 
 A vault accepts passkeys from the one web address it was compiled for
 ([D12](docs/DECISIONS.md)): `http://localhost:5173` in this repository, and
@@ -254,7 +259,7 @@ from the other. Limits: [docs/ROADMAP.md](docs/ROADMAP.md#live-mode-what-it-does
 | There | Works today? |
 |---|---|
 | Landing page, guided demo with your own Face ID or Touch ID, reader page | Yes. Nothing to install |
-| Live mode (`#/app`) with Lace | Not proven yet. The proving keys it needs (2.7 GB) are now served from a second free host, [codicil-keys.onrender.com](https://codicil-keys.onrender.com), built by [`render.yaml`](render.yaml), and a browser on the hosted app can read them. Nobody has yet run live mode there by hand with Lace and a real Face ID. That host's free plan includes 5 GB of traffic a month, and one passkey key is 470 MB: enough for about ten first check-ins a month ([what happens after](docs/ROADMAP.md#the-hosted-app-what-is-next)) |
+| Live mode (`#/app`) with Lace | Partly. Checked by hand: Lace connects and Face ID works. No transaction has gone through there yet, because the wallet used had no DUST for the fee. The proving keys a transaction needs (2.7 GB) are served from a second free host, [codicil-keys.onrender.com](https://codicil-keys.onrender.com), built by [`render.yaml`](render.yaml), and a browser on the hosted app can read them. That host's free plan includes 5 GB of traffic a month, and one passkey key is 470 MB: enough for about ten first check-ins a month ([what happens after](docs/ROADMAP.md#the-hosted-app-what-is-next)) |
 | Live mode with nothing running on your computer | Not yet. Proofs are made by a proof server, which needs a machine with 8 GB of memory or more. No free plan we found offers that. Until one is paid for, a person runs it in Docker ([what that takes](docs/ROADMAP.md#what-funding-would-pay-for)) |
 
 ## How it works
