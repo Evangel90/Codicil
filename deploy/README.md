@@ -42,8 +42,14 @@ vercel deploy --prod
   ([proof-server/](proof-server/README.md)).
 - The Vercel project is named `usecodicil`; its public address is `use-codicil.vercel.app`
   (`usecodicil.vercel.app` belongs to someone else).
-- To check a deployment, run the demo's browser tests against it: a Playwright config with
-  `baseURL` set to the hosted address and no `webServer`, then `e2e/demo.spec.ts`.
+- To check a deployment, run the demo's browser tests against it, from `app/`:
+  `E2E_BASE_URL=https://use-codicil.vercel.app npx playwright test e2e/demo.spec.ts`.
+- To check live mode there on Preview, end to end (a proof server on this computer and the funded
+  test wallet in `.env`; about 25 minutes): see
+  [VALIDATION.md](../docs/VALIDATION.md#live-mode-at-the-hosted-address-2026-11-29). It passed on
+  29 November 2026.
+- From the hosted address Chrome asks a person once whether the site may reach apps on their
+  device. The proof server on their computer is one: they must choose Allow.
 
 ## The proving keys, on Render
 

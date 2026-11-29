@@ -583,6 +583,11 @@ describe('what can go wrong, in words a person can act on', () => {
     expect(down).toMatchObject({ kind: 'proof-server', title: 'Start your proof server', retry: true });
     expect(down.body).toMatch(/Nothing answered at http:\/\/localhost:6300/);
     expect(down.command).toMatch(/^docker run /);
+    // From a page on the internet, Chrome asks before it lets the page call this computer.
+    expect(down.body).not.toMatch(/Choose Allow/);
+    expect(describeProblem(new ProofServerDown('http://localhost:6300'), { page: 'http://localhost:5173' }).body).not.toMatch(/Choose Allow/);
+    expect(describeProblem(new ProofServerDown('http://localhost:6300'), { page: 'https://use-codicil.vercel.app' }).body).toMatch(/whether this site may reach apps on this device\. Choose Allow/);
+    expect(describeProblem(new ProofServerDown('https://prover.example.com'), { page: 'https://use-codicil.vercel.app' }).body).not.toMatch(/Choose Allow/);
     expect(describeProblem(new NoWallet()).link).toEqual({ label: 'Get Lace', href: 'https://www.lace.io/' });
     expect(describeProblem(new OldWallet('3.0.0')).body).toMatch(/\(3\.0\.0\)/);
     expect(describeProblem(new InputProblem('enter an amount above zero'))).toMatchObject({ kind: 'input', body: 'Enter an amount above zero.' });

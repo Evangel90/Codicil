@@ -11,7 +11,7 @@ results are written down ([VALIDATION.md](VALIDATION.md), [DECISIONS.md](DECISIO
 | 1 | Vault core: check-ins by passkey and wallet, timeout, release, claim, events | Full compile with proving keys; tests; CI green | ✅ |
 | 2 | Multi-heir will: shares, tranches, backup heirs, will updates, payout maths | Simulator and property tests | ✅ Property tests found and fixed a design flaw (D9) |
 | 3 | Hidden k-of-n guardians, veto, attestation trigger | Tests; threat model | ✅ 12 circuits full-compiled; [THREAT_MODEL.md](THREAT_MODEL.md) |
-| 4 | Web app with an end-to-end demo | Full lifecycle in the UI; browser tests | ✅ In-browser demo of the real contract. 🟡 Live mode (`#/app`): built, run end to end on Preview from a script; by hand at the hosted address Lace connects and Face ID works; a transaction approved in Lace and a browser check-in still to be proven |
+| 4 | Web app with an end-to-end demo | Full lifecycle in the UI; browser tests | ✅ In-browser demo of the real contract. 🟡 Live mode (`#/app`): built, run end to end on Preview from a script and, at the hosted address, from a browser with a stand-in for the wallet extension; with Lace itself, by hand, it connects and Face ID works; a transaction approved in Lace is not on record |
 | 5 | Cross-contract `isReleased` hook and the inheritable escrow | Multi-contract test; a Preprod transaction | ✅ Simulator, and a Preprod transaction with two proofs ([VALIDATION.md](VALIDATION.md) V14) |
 | 6 | Docs, pitch, blog post | README and docs complete; deck and video | 🟡 Docs done; deck, video and blog in progress |
 | 7 | Stretch (below) | Each with tests and docs | ⚪ |
@@ -27,15 +27,16 @@ results are written down ([VALIDATION.md](VALIDATION.md), [DECISIONS.md](DECISIO
    Preprod through Lace; heirs and guardians act from their own browsers with an invitation. Its
    store and chain code ran end to end on Preview with a wallet built from a seed. What it does not
    do yet is listed [below](#live-mode-what-it-does-not-do-yet).
-4. **Finish proving live mode**: a check-in from a browser with the app's own proof client, a run on
-   Preprod, and a first transaction approved in the Lace extension (by hand it connects; the first
-   run had no DUST for the fee), with fixes for whatever they show.
+4. **Mostly done: proving live mode.** A vault's whole life ran from a browser at the hosted
+   address on Preview, check-in included, with the app's own proof client
+   ([results](../preprod/results/live-browser-preview.md)), and from a script on Preprod. Left: a transaction
+   approved in the Lace extension itself on record (by hand it connects and Face ID works), and
+   the browser run on Preprod.
 5. **Partly done: hosting.** The app is at [use-codicil.vercel.app](https://use-codicil.vercel.app),
    built from a copy of the vault compiled for that address ([D12](DECISIONS.md),
    [deploy/README.md](../deploy/README.md)), so the guided demo checks in with a real passkey there.
-   The proving keys are served from a second free site, so live mode there can fetch them. By
-   hand, Lace connects and Face ID works there; no transaction has been sent from it yet: see
-   [the hosted app](#the-hosted-app-what-is-next).
+   The proving keys are served from a second free site, and live mode there ran a vault's whole
+   life on Preview from a browser. What is left: see [the hosted app](#the-hosted-app-what-is-next).
 6. ~~**Heirs create their own keys** on their own devices, and send the owner only a commitment.~~
    Done in live mode ([D22](DECISIONS.md)): heirs and guardians answer an invitation with a reply,
    and the owner seals their letter to them. The guided demo still makes them on the owner's device.
@@ -57,19 +58,31 @@ results are written down ([VALIDATION.md](VALIDATION.md), [DECISIONS.md](DECISIO
 
 Stated plainly, so nobody relies on it for more than it is.
 
-- **No transaction has been approved in the Lace extension.** The whole flow ran on Preview with a
-  wallet built from a seed. With the extension itself, by hand at the hosted address on
-  29 November 2026, Lace connected and Face ID worked, and the run stopped before its first
-  transaction because the wallet held no DUST. So connecting is proven, and balancing, signing and
-  submitting through Lace are not. The adapter ([`app/src/live/lace.ts`](../app/src/live/lace.ts))
-  is written from the DApp connector 4.1.0 types. In particular, how Lace answers `connect` when it
-  is on a different network than the one asked for is an assumption.
-- **A check-in from a browser has not succeeded on a network yet.** The first attempt crashed the
-  tab and the proof server ran out of memory at the same moment
-  ([VALIDATION.md](VALIDATION.md#live-mode-on-a-network-2026-11-26)). The app's proof client was
-  rewritten so the 448 MB key is never held in the page; that is tested offline and in a browser
-  without a network, and not yet with a real proof.
-- **It has not been run on Preprod.** Nothing in it is specific to Preview, but it has not been tried.
+- **A transaction approved in the Lace extension is not on record.** The whole flow ran on Preview
+  from a browser at the hosted address, with a stand-in for the extension that has the DApp
+  connector 4.1.0 shape and hands every request to a real wallet. With the extension itself, by
+  hand, Lace connects and Face ID works. The adapter
+  ([`app/src/live/lace.ts`](../app/src/live/lace.ts)) is written from the connector's types. How
+  Lace answers `connect` when it is on a different network than the one asked for is an assumption.
+- **A first check-in needs its 448 MB key before its own deadline.** A check-in names its next
+  deadline when the passkey signs, and must land before it. The key is fetched after the
+  signature. On a fast line that is a minute or two. On the line the hosted run was made from
+  (about 1 MB/s that evening) the key did not arrive inside a 5-minute or a 30-minute testing
+  period, so the run put it in the browser's cache first; after that a check-in took 41 seconds.
+  With a real rhythm, in days, a slow first download is only slow. With testing timers on a slow
+  line the first check-in fails. The fix is to fetch the key before asking for the signature, or
+  as soon as the vault exists.
+- **Downloads inside the app were slower than the line.** In the hosted run the app's own downloads
+  of keys ran at about 0.2 MB/s while plain downloads of the same files, from the same browser on
+  the same line, ran at 0.6 to 1 MB/s. The cause is not established.
+- **From the hosted address, Chrome asks before the app may call a proof server on your computer.**
+  Until the person chooses Allow, the request is refused and the app can only tell that nothing
+  answered. The message for that case now says so; the hosted copy does not have that sentence
+  until it is next rebuilt.
+- **A private window will not keep the 448 MB key.** Chromium refuses to cache a file that large
+  there. The app then holds it in memory for that visit and fetches it again on the next.
+- **In a browser it has run on Preview only.** From a script it also ran on Preprod. Nothing in it
+  is specific to a network.
 - **Test networks only**, and they can be reset. Tokens have no value.
 - **One address for each build.** A vault's passkey circuits are compiled for one web address
   ([D12](DECISIONS.md)): `http://localhost:5173` in this repository, `https://use-codicil.vercel.app`
@@ -130,9 +143,11 @@ In order:
    live mode, not to run it for the public. Before then the keys need a host that does not meter
    traffic this tightly (object storage with free egress is the first thing to look into), or the
    server in item 3.
-2. **Prove live mode by hand at the hosted address.** Started on 29 November 2026: Lace connected
-   and a real Face ID worked. The wallet had no DUST, so no transaction was sent. What is left
-   needs only a wallet with DUST: seal a vault through Lace, then check in from the browser.
+2. ~~**Prove live mode at the hosted address.**~~ Done on 29 November 2026 on Preview: a vault
+   created, funded, checked in with a passkey, released and claimed from a browser, 13 transactions
+   ([results](../preprod/results/live-browser-preview.md), [how it was run](VALIDATION.md#live-mode-at-the-hosted-address-2026-11-29)).
+   The wallet extension was a stand-in answered by a real wallet; with Lace itself, by hand, the app
+   connects and Face ID works. Still to put on record: a transaction approved in Lace.
 3. **A hosted proof server**, so a person needs only Lace and their face. This is the step that
    costs money: a proof needs a machine with gigabytes of memory, for as long as the service runs.
    [`deploy/proof-server`](../deploy/proof-server/README.md) is ready and ran a vault's whole life on

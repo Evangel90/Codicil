@@ -7,6 +7,25 @@
 //
 //   E2E_LIVE_NETWORK=preview E2E_PORT=5199 npx playwright test e2e/live-network.spec.ts
 //
+// Against the hosted app, which fetches its proving keys from the keys site:
+//
+//   E2E_LIVE_NETWORK=preview E2E_BASE_URL=https://use-codicil.vercel.app E2E_CHECKIN_MINUTES=30 \
+//     npx playwright test e2e/live-network.spec.ts
+//
+// E2E_CHECKIN_MINUTES is the check-in period: 5 (the default), 10 or 30. A
+// check-in names its next deadline when it is signed and must land before
+// it, and the first one downloads a 448 MB key. From another site, on a slow
+// line, that takes longer than five minutes: give it 30.
+//
+// On a line too slow even for that, E2E_FETCH_KEY_FIRST=<where the keys are,
+// e.g. https://codicil-keys.onrender.com/zk> has the browser fetch that key
+// into the app's cache before the vault is created, as a second visit would
+// find it. The app's own download of it is then not what is tested. It needs
+// E2E_PROFILE_DIR=<a folder>: the owner's browser then keeps an ordinary
+// profile there, as a person's does. Without it the test's browsers are like
+// private windows, where Chromium refuses to keep a file that large (the app
+// then holds the key in memory). The folder keeps the key between runs.
+//
 // Everything is the real thing except the wallet extension. A stand-in is put
 // under `window.midnight` with the shape the DApp connector 4.1.0 types
 // describe, and it hands each request to the throwaway test wallet, built
@@ -21,14 +40,15 @@
 //
 // Needs what `npm run live:e2e` needs: the proving keys (`npm run
 // compile:full`), a proof server on localhost:6300, and the funded test
-// wallet in `.env`. Build the app first (`npm run build`).
+// wallet in `.env`. Build the app first (`npm run build`). Against the hosted
+// app it needs only the proof server and the wallet.
 
 import '../../preprod/src/ws-global.js';
 
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ShieldedCoinPublicKey, ShieldedEncryptionPublicKey } from '@midnightntwrk/wallet-sdk-address-format';
-import { expect, test, type BrowserContext, type Page } from '@playwright/test';
+import { chromium, expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { ENV_KEYS, mergeEnv, parseDotEnv, resolveNetwork } from '../../preprod/src/env.js';
 import { ENV_PATH, networkPaths, REPO_ROOT } from '../../preprod/src/paths.js';
 import { writeFileAtomic } from '../../preprod/src/state.js';
@@ -40,6 +60,11 @@ import { formatDust, formatNight } from '../src/live/wallet.js';
 import { fromHex, toHex } from '../src/live/codec.js';
 
 const NETWORK = process.env.E2E_LIVE_NETWORK;
+const PERIOD_MINUTES = Number(process.env.E2E_CHECKIN_MINUTES ?? 5);
+const FETCH_KEY_FIRST = process.env.E2E_FETCH_KEY_FIRST?.replace(/\/+$/, '');
+const PROFILE_DIR = process.env.E2E_PROFILE_DIR;
+if (FETCH_KEY_FIRST && !PROFILE_DIR) throw new Error('E2E_FETCH_KEY_FIRST needs E2E_PROFILE_DIR: a private window cannot keep the key');
+if (![5, 10, 30].includes(PERIOD_MINUTES)) throw new Error('E2E_CHECKIN_MINUTES must be 5, 10 or 30: the periods the wizard offers');
 test.skip(NETWORK !== 'preview', 'opt-in: set E2E_LIVE_NETWORK=preview (it spends test tokens on a real network)');
 test.use({ trace: 'off', video: 'off' });
 
@@ -47,7 +72,9 @@ const log = (line: string): void => { console.log(`[${new Date().toISOString().s
 
 let session: WalletSession | undefined;
 let release: (() => void) | undefined;
+let profile: BrowserContext | undefined;
 test.afterAll(async () => {
+  await profile?.close().catch(() => undefined);
   await session?.close().catch(() => undefined);
   release?.();
 });
@@ -130,10 +157,41 @@ async function finished(page: Page, pattern: RegExp, timeout: number): Promise<s
   return text;
 }
 
+/**
+ * Fetch the check-in's proving key into the cache the app keeps keys in
+ * (live/zk-artifacts.ts: Cache Storage `codicil-zk-v1`, tagged with the file's ETag).
+ */
+async function fetchKeyFirst(page: Page, base: string): Promise<string> {
+  return page.evaluate(async (url) => {
+    const head = await fetch(url, { method: 'HEAD' });
+    const tag = head.headers.get('etag') ?? head.headers.get('content-length');
+    if (!head.ok || !tag) throw new Error(`${url} answered ${head.status}`);
+    const cache = await caches.open('codicil-zk-v1');
+    if ((await cache.match(url))?.headers.get('x-codicil-tag') === tag) return 'already kept';
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`${url} answered ${res.status}`);
+    const length = res.headers.get('content-length');
+    await cache.put(url, new Response(res.body, { headers: { 'x-codicil-tag': tag, ...(length ? { 'content-length': length } : {}) } }));
+    return `${Math.round(Number(length ?? 0) / 1e6)} MB`;
+  }, `${base}/codicil_vault/keys/checkInPasskey.prover`);
+}
+
+/** Count what a page fetches of the proving keys and circuit files, by the site that served them. */
+function countArtifacts(page: Page, served: Map<string, { files: number; bytes: number }>) {
+  page.on('response', (res) => {
+    const url = new URL(res.url());
+    if (!url.pathname.includes('/zk/') || res.request().method() !== 'GET' || !res.ok()) return;
+    const site = served.get(url.origin) ?? { files: 0, bytes: 0 };
+    site.files += 1;
+    site.bytes += Number(res.headers()['content-length'] ?? 0);
+    served.set(url.origin, site);
+  });
+}
+
 const recordsOf = async (page: Page, code: string) => (await readWithCode((await page.evaluate(() => localStorage.getItem('codicil.vaults.v1')))!, code)).records;
 
-test('an owner creates a vault and checks in; an heir starts the switch, releases the will and claims', async ({ browser }) => {
-  test.setTimeout(45 * 60_000);
+test('an owner creates a vault and checks in; an heir starts the switch, releases the will and claims', async ({ browser }, testInfo) => {
+  test.setTimeout((45 + 2 * PERIOD_MINUTES + (FETCH_KEY_FIRST ? 90 : 0)) * 60_000);
   const env = mergeEnv(existsSync(ENV_PATH) ? parseDotEnv(readFileSync(ENV_PATH, 'utf8')) : {}, { ...process.env, MIDNIGHT_NETWORK: NETWORK });
   const resolved = resolveNetwork(env);
   if (!resolved.ok) throw new Error(resolved.problems.join('\n'));
@@ -150,13 +208,34 @@ test('an owner creates a vault and checks in; an heir starts the switch, release
   const startedAt = Date.now();
 
   // ── The owner's browser ──
-  const ownerContext = await browser.newContext({ acceptDownloads: true });
+  // Wide enough for the wallet bar's sentence about the network, which gives way to the controls below 1380px.
+  const ownerOptions = { acceptDownloads: true, viewport: { width: 1440, height: 900 } };
+  const { baseURL, permissions, channel } = testInfo.project.use;
+  const ownerContext = PROFILE_DIR
+    ? (profile = await chromium.launchPersistentContext(PROFILE_DIR, { ...ownerOptions, baseURL, permissions, channel }))
+    : await browser.newContext(ownerOptions);
   await bridgeWallet(ownerContext, wallet, sent, step);
   const owner = await ownerContext.newPage();
   const errors: string[] = [];
   owner.on('pageerror', (e) => errors.push(e.message));
+  const served = new Map<string, { files: number; bytes: number }>();
+  countArtifacts(owner, served);
   await addVirtualPasskey(owner);
   await owner.goto('/#/app');
+  if (PROFILE_DIR) {
+    // An earlier run's vaults are not this run's: forget them, and keep what Cache Storage holds.
+    await owner.evaluate(async () => {
+      localStorage.clear();
+      sessionStorage.clear();
+      for (const db of await indexedDB.databases()) if (db.name) indexedDB.deleteDatabase(db.name);
+    });
+    await owner.reload();
+  }
+  if (FETCH_KEY_FIRST) {
+    const before = Date.now();
+    log(`owner's browser: fetching the check-in key from ${FETCH_KEY_FIRST} ahead of time`);
+    log(`owner's browser: ${await fetchKeyFirst(owner, FETCH_KEY_FIRST)} in ${Math.round((Date.now() - before) / 1000)} s`);
+  }
   await owner.getByRole('button', { name: 'Connect Lace' }).click();
   const ownerCode = await setUpBrowser(owner, { passkey: true });
   await expect(owner.getByText('Midnight Preview. Tokens here have no value.')).toBeVisible();
@@ -175,7 +254,7 @@ test('an owner creates a vault and checks in; an heir starts the switch, release
   await owner.getByRole('button', { name: 'Continue' }).click();
   await owner.getByRole('button', { name: 'Continue' }).click();
   await owner.getByRole('button', { name: 'Trying it out, in minutes' }).click();
-  await owner.getByRole('group', { name: 'Check-in period' }).getByRole('button', { name: '5 minutes' }).click();
+  await owner.getByRole('group', { name: 'Check-in period' }).getByRole('button', { name: `${PERIOD_MINUTES} minutes` }).click();
   await owner.getByRole('group', { name: 'Challenge window' }).getByRole('button', { name: '2 minutes' }).click();
   await owner.getByRole('button', { name: 'Continue' }).click();
 
@@ -185,7 +264,8 @@ test('an owner creates a vault and checks in; an heir starts the switch, release
   await expect(owner.getByRole('heading', { name: /Transaction \d of 8/ })).toBeVisible({ timeout: 60_000 });
   await expect(owner.getByRole('heading', { name: 'Your will is sealed.' })).toBeVisible({ timeout: 15 * 60_000 });
   await owner.getByRole('button', { name: 'Go to my vault' }).click();
-  await expect(owner.getByRole('heading', { name: /Your vault, Ngozi Adeyemi/ })).toBeVisible();
+  // The page first reads the new vault back from the network.
+  await expect(owner.getByRole('heading', { name: /Your vault, Ngozi Adeyemi/ })).toBeVisible({ timeout: 2 * 60_000 });
   log(`owner: vault created after ${Math.round((Date.now() - startedAt) / 1000)} s`);
 
   step.label = 'deposit';
@@ -197,7 +277,7 @@ test('an owner creates a vault and checks in; an heir starts the switch, release
   step.label = 'check in';
   const checkInStarted = Date.now();
   await owner.getByRole('button', { name: "I'm alive" }).click();
-  log(`owner: ${await finished(owner, /Check-in recorded/, 10 * 60_000)} (${Math.round((Date.now() - checkInStarted) / 1000)} s)`);
+  log(`owner: ${await finished(owner, /Check-in recorded/, Math.max(10, PERIOD_MINUTES) * 60_000)} (${Math.round((Date.now() - checkInStarted) / 1000)} s)`);
 
   // The owner sends the first heir their invitation.
   const row = owner.locator('.people li', { hasText: 'Tunde' });
@@ -212,6 +292,7 @@ test('an owner creates a vault and checks in; an heir starts the switch, release
   await bridgeWallet(heirContext, wallet, sent, step);
   const heir = await heirContext.newPage();
   heir.on('pageerror', (e) => errors.push(e.message));
+  countArtifacts(heir, served);
   await heir.goto(`/#/app/join/${invitation}`);
   await expect(heir.getByRole('heading', { name: 'Connect your wallet to open your invitation.' })).toBeVisible();
   await heir.getByRole('button', { name: 'Connect Lace' }).click();
@@ -222,7 +303,7 @@ test('an owner creates a vault and checks in; an heir starts the switch, release
   log('heir: invitation opened; waiting for the owner\'s deadline to pass');
 
   step.label = 'start the switch';
-  await heir.getByRole('button', { name: 'Start the switch' }).click({ timeout: 9 * 60_000 });
+  await heir.getByRole('button', { name: 'Start the switch' }).click({ timeout: (PERIOD_MINUTES + 4) * 60_000 });
   log(`heir: ${await finished(heir, /The switch has started/, 5 * 60_000)}`);
   await expect(heir.getByRole('heading', { name: 'The will may open soon.' })).toBeVisible();
 
@@ -233,7 +314,8 @@ test('an owner creates a vault and checks in; an heir starts the switch, release
 
   step.label = 'claim';
   await heir.getByRole('button', { name: 'Claim 6 tNIGHT to my wallet' }).click();
-  log(`heir: ${await finished(heir, /6 tNIGHT is on its way to your wallet/, 5 * 60_000)}`);
+  // The claim's key is 108 MB, fetched now for the first time in this browser.
+  log(`heir: ${await finished(heir, /6 tNIGHT is on its way to your wallet/, 25 * 60_000)}`);
   await expect(heir.getByRole('heading', { name: /Your share is with you/ })).toBeVisible();
 
   // The owner's page saw all of it happen, without a reload.
@@ -250,12 +332,14 @@ test('an owner creates a vault and checks in; an heir starts the switch, release
     `# Live mode in a browser, end to end on ${cfg.name}`,
     '',
     `Run by \`app/e2e/live-network.spec.ts\` in headless Chromium, finished ${new Date().toISOString()}, ${Math.round((Date.now() - startedAt) / 60_000)} minutes.`,
-    'The app at #/app, clicked through. The wallet extension is replaced by a stand-in with the DApp connector\'s shape, answered by the test wallet from its seed; the passkey is a Chrome virtual authenticator.',
+    `The app at ${new URL(owner.url()).origin}/#/app, clicked through. The wallet extension is replaced by a stand-in with the DApp connector's shape, answered by the test wallet from its seed; the passkey is a Chrome virtual authenticator.`,
     '',
     `- Vault: \`${d.address}\``,
     `- Wallet: \`${session.identity.address}\``,
     `- Transactions the wallet submitted: ${sent.length} (${[...new Set(sent)].join(', ')})`,
     `- Heir paid: ${formatNight(heirRecord.claimed?.amount ?? 0n)} tNIGHT`,
+    ...(FETCH_KEY_FIRST ? ['- The check-in key was fetched into the browser\'s cache before the vault was created (E2E_FETCH_KEY_FIRST).'] : []),
+    ...[...served].map(([site, n]) => `- Proving keys and circuit files fetched from ${site}: ${n.files} files, ${(n.bytes / 1e6).toFixed(0)} MB`),
     `- DUST: ${formatDust(start.dust, 2)} at the start, ${formatDust(end.dust, 2)} at the end`,
     '',
     '| Step | Transaction |',

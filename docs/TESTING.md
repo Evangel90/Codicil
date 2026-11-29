@@ -213,10 +213,14 @@ The two owner tests build a real deployment, which needs the circuits' keys from
 Preview network**: create a vault, deposit, check in with a WebAuthn passkey, open an heir's
 invitation in a second browser context, start the switch, release, claim. The stand-in wallet hands
 every request to the test wallet in the Node process, so the app's Lace adapter is exercised against
-a wallet that really balances, signs and submits. **It has not passed yet.** Its one run, on
-26 November 2026, created the vault and made the deposit through the screens and then lost the tab
-at the check-in ([VALIDATION.md](VALIDATION.md#live-mode-on-a-network-2026-11-26)); the cause is
-fixed in the code and the test has not been run again.
+a wallet that really balances, signs and submits. **It passed on 29 November 2026 against the
+hosted app** (`E2E_BASE_URL=https://use-codicil.vercel.app`), with the proving keys from the keys
+site ([VALIDATION.md](VALIDATION.md#live-mode-at-the-hosted-address-2026-11-29),
+[results](../preprod/results/live-browser-preview.md)). Its first run, on 26 November, lost the tab at the
+check-in; the cause was fixed in the app. `E2E_CHECKIN_MINUTES` picks the check-in period,
+`E2E_PROFILE_DIR` gives the owner's browser a profile on disk, and `E2E_FETCH_KEY_FIRST` has it
+fetch the 448 MB check-in key before the vault is created, for a line too slow to fetch it inside
+the period.
 
 `npm run live:e2e` ([`app/scripts/live-e2e.ts`](../app/scripts/live-e2e.ts)) needs no browser: it
 drives the live store and the live chain on a real network with the same test wallet, as three

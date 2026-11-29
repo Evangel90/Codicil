@@ -27,7 +27,7 @@ simulator tests in `test/`.
 | V13 | Events visible | **PASS** (simulator 2026-11-23; read from the Preprod indexer 2026-11-26, V14) | 2026-11-26 |
 | V14 | End-to-end on Preprod | **PASS** on Preprod and Preview: 10 transactions each. The vault has to deploy in stages ([D19](DECISIONS.md)) | 2026-11-26 |
 | V15 | Curve25519 Montgomery ⇄ Edwards | **PASS** | 2026-11-23 |
-| Live | The web app's live mode on a network | **PARTLY**: its store and chain code ran end to end on Preview from a script. In a browser a vault was created and funded, then the first check-in crashed the tab; the fix is not yet run on a network. Not run on Preprod. With the Lace extension, by hand: it connects and Face ID works, and no transaction has been sent ([below](#live-mode-on-a-network-2026-11-26)) | 2026-11-26 |
+| Live | The web app's live mode on a network | **PASS in a browser on Preview, at the hosted address**, with a stand-in for the wallet extension answered by a real wallet: a vault created, funded, checked in with a passkey, released and claimed ([below](#live-mode-at-the-hosted-address-2026-11-29)). From a script it also ran on Preview and Preprod. With the Lace extension itself, by hand: it connects and Face ID works; a transaction approved in Lace is not on record | 2026-11-29 |
 
 ---
 
@@ -422,14 +422,12 @@ at the same moment (Docker reported exit code 137).
 Preprod (above). Nothing in the live code is specific to a network: it takes the network and its
 services from the wallet.
 
-**The Lace extension: connected by hand, no transaction yet (2026-11-29).** At
-`https://use-codicil.vercel.app`, the project's owner ran live mode with the Lace extension and
-Face ID. Lace connected and Face ID worked. The wallet held no DUST, so the run stopped before its
-first transaction: none was sent. This is a report of a run by hand, with no transcript. Before
-it, the extension had never been run at all. Everything behind the wallet boundary ran; the adapter
-for the real extension ([`app/src/live/lace.ts`](../app/src/live/lace.ts)) is written from the DApp
-connector 4.1.0 types, and its balancing, signing and submitting are still exercised only against
-stand-ins with that shape.
+**The Lace extension (2026-11-29).** At `https://use-codicil.vercel.app`, the project's owner ran
+live mode by hand with the Lace extension and Face ID: Lace connected and Face ID worked. This is a
+report of a run by hand, with no transcript, and no transaction approved in Lace is on record. The
+adapter for the extension ([`app/src/live/lace.ts`](../app/src/live/lace.ts)) is written from the
+DApp connector 4.1.0 types; its balancing and submitting ran against a stand-in with that shape
+([below](#live-mode-at-the-hosted-address-2026-11-29)).
 
 **To finish this gate:** start the proof server again (give Docker more than 8 GB if you can), then
 `MIDNIGHT_NETWORK=preview npm run live:e2e -- --fresh`, the same with `MIDNIGHT_NETWORK=preprod`,
@@ -447,6 +445,72 @@ and `E2E_LIVE_NETWORK=preview E2E_PORT=5199 npx playwright test e2e/live-network
    party (`localhost`) and the origin's length, not the port. Useful for tests; worth knowing.
 5. **The generated `ledger()` needs the Compact runtime's own `ContractState`**, not the one
    Midnight.js re-exports from the ledger, even though both read the same bytes.
+
+## Live mode at the hosted address (2026-11-29)
+
+**PASS.** [`app/e2e/live-network.spec.ts`](../app/e2e/live-network.spec.ts) clicked through
+`https://use-codicil.vercel.app/#/app` in headless Chromium on **Preview**: connect, the wizard with
+a WebAuthn passkey, the eight-transaction deployment, a deposit of 10 tNIGHT, **a passkey
+check-in in 41 seconds**, an heir's invitation opened in a second browser, the switch started after
+the ten-minute deadline, the release after the two-minute window, and the heir's claim of
+6 tNIGHT. 13 transactions in 25 minutes, no page errors. Vault
+`786216188dfc65a7944df4912b3af0857da864b0fc41fae9fc3223c197fcb800`; every hash is in
+[`preprod/results/live-browser-preview.md`](../preprod/results/live-browser-preview.md).
+
+This is the first check-in from a browser on a network, and the first proof on a network made with
+the app's own proof client (the gap left on 26 November, above).
+
+What was real: the hosted app as served, its vault compiled for that address, the proving keys and
+circuit files from `https://codicil-keys.onrender.com`, Chrome's WebAuthn, proofs requested by the
+browser from a proof server (9.0.2, in Docker on the same computer), the network, and a wallet that
+balanced, signed and submitted every transaction.
+
+What stood in:
+
+- **The wallet extension.** A stand-in under `window.midnight` with the DApp connector's shape,
+  which handed every request to the test wallet built from its seed. The Lace extension itself was
+  checked by hand (above).
+- **Face ID.** A Chrome virtual authenticator. Real Face ID signatures are covered by
+  `webauthn-real.test.ts` and by the guided demo at the same address.
+- **The download of the check-in key.** The test had the browser fetch the 448 MB key from the keys
+  site into the app's cache before the vault was created (470 MB in 506 s), in an ordinary on-disk
+  profile. The app found it there and used it. The app's own download of that key was tried first
+  and did not finish in time (next).
+
+### What it took to pass, and what that shows
+
+Seven runs. Stated as they happened.
+
+1. **The test, twice.** It looked for a sentence the wallet bar hides in a narrow window, and gave
+   the page five seconds to read a new vault back from the network. Both fixed in the test.
+2. **Chrome refuses a page on the internet that calls this computer, until it is allowed.** From
+   `https://use-codicil.vercel.app` the request to `http://localhost:6300` failed with "Permission
+   was denied for this request to access the loopback address space". The test grants
+   `local-network-access`. What Chrome shows a person was not observed. The app's message for an
+   unreachable proof server now mentions it.
+3. **The 448 MB key did not arrive inside the testing timers.** A check-in names its next deadline
+   when it is signed and must land before it; the key is fetched after. With a 5-minute period the
+   app had 88 MB after 10 minutes; with a 30-minute period, 375 MB after 30 minutes. Nothing failed:
+   the downloads were still running when the test stopped waiting. Plain downloads from the same
+   site on the same line measured 0.4 to 1 MB/s in those hours (2.2 MB/s earlier that evening), and
+   the app's own ran at about 0.2 MB/s each time, the claim's 108 MB key included. Why the app's
+   are slower was not established.
+4. **A throwaway browser profile will not keep the key.** Fetching it ahead in the test's default
+   context ended in `Failed to execute 'put' on 'Cache': Unexpected internal error`, as in a
+   private window. The owner's browser in the test now can use a profile on disk.
+5. **The claim's key needed more than five minutes** on that line (108 MB). The run before the
+   passing one got as far as the release.
+
+To run it again:
+
+```sh
+cd app
+E2E_LIVE_NETWORK=preview E2E_BASE_URL=https://use-codicil.vercel.app E2E_CHECKIN_MINUTES=10 \
+  E2E_PROFILE_DIR=/somewhere/kept E2E_FETCH_KEY_FIRST=https://codicil-keys.onrender.com/zk \
+  npx playwright test e2e/live-network.spec.ts
+```
+
+Leave out the last two on a fast line and the app fetches the key itself.
 
 ## V15: Curve25519 conversion
 

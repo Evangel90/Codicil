@@ -136,7 +136,23 @@ export interface ProblemContext {
   wallet?: string;
   /** Where the proof server is expected. */
   proofServer?: string;
+  /** The address this page is served from. Left out, the browser's own. */
+  page?: string;
 }
+
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+const isLoopback = (url: string | undefined): boolean => {
+  try { return !!url && LOOPBACK_HOSTS.has(new URL(url).hostname); } catch { return false; }
+};
+
+/**
+ * Chrome asks before a page on the internet may call an address on this
+ * computer, and refuses until the person answers. From the hosted app that is
+ * exactly a request to a proof server on localhost, and a refusal looks the
+ * same to the page as a server that is not running.
+ */
+const needsLeaveToCallThisComputer = (proofServer: string, page: string | undefined): boolean =>
+  isLoopback(proofServer) && !!page && !isLoopback(page);
 
 /** Turn anything a live action can throw into something a person can act on. */
 export function describeProblem(e: unknown, ctx: ProblemContext = {}): Problem {
@@ -183,9 +199,13 @@ export function describeProblem(e: unknown, ctx: ProblemContext = {}): Problem {
     };
   }
   if (e instanceof ProofServerDown) {
+    const page = ctx.page ?? (globalThis as { location?: { origin?: string } }).location?.origin;
+    const leave = needsLeaveToCallThisComputer(e.url, page)
+      ? ' If it is already running: your browser asks once whether this site may reach apps on this device. Choose Allow, then try again. If you chose Block, change it under the icon at the left of the address bar.'
+      : '';
     return {
       kind: 'proof-server', title: 'Start your proof server',
-      body: `Every transaction needs a zero-knowledge proof, and the proof is made on your own computer so your secrets never leave it. Nothing answered at ${e.url}. Start Docker, run the command below, wait a few seconds, and try again. If you have run it before, the container already exists: run \`docker start proof-server\` instead.`,
+      body: `Every transaction needs a zero-knowledge proof, and the proof is made on your own computer so your secrets never leave it. Nothing answered at ${e.url}. Start Docker, run the command below, wait a few seconds, and try again. If you have run it before, the container already exists: run \`docker start proof-server\` instead.${leave}`,
       command: PROOF_SERVER_COMMAND, detail, retry: true,
     };
   }
