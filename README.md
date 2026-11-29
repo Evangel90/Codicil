@@ -14,6 +14,10 @@ plan private with zero-knowledge proofs, which let the network check a rule with
 data behind it. You prove you are still here with **Face ID or Touch ID** (a passkey) or a
 **Cardano wallet**, and that proof is checked inside the circuit.
 
+**Try it now, with nothing to install: [use-codicil.vercel.app](https://use-codicil.vercel.app).**
+The guided demo there runs the real vault contract in your browser and checks in with your own
+Face ID or Touch ID. [What is hosted, and what is not yet](#the-hosted-app).
+
 ## What a vault can release
 
 | | For whom | How it stays private | Where it runs today |
@@ -53,6 +57,9 @@ Wave 3, in progress. Test networks only, and unaudited.
   ([D22](docs/DECISIONS.md)). The owner can add a seal register beside the vault and seal words or
   a file (up to 5 MiB, on the ar.io test sandbox, deleted after about three days) for one heir;
   after the release, guardians' apps hand their pieces over by themselves and the heir's app opens it.
+- **Hosted:** the app is at [use-codicil.vercel.app](https://use-codicil.vercel.app), built from a
+  copy of the vault compiled for that address, so passkeys work there. The nine browser tests of
+  the guided demo pass against it. [What is hosted](#the-hosted-app).
 - **Not done yet:** live mode has not been run with the Lace extension itself, and a check-in from
   a browser is not yet proven on a network. Sealed messages in live mode are tested on the
   in-memory chain only. Public disclosures and the canary are created in the guided demo only.
@@ -234,8 +241,21 @@ npm run dev                               # then open http://localhost:5173/#/ap
   **not with the Lace extension**, which our tooling cannot click; that path is written from the
   DApp connector's published types.
 
-Passkeys work at `http://localhost:5173` only, so live mode is a localhost experience for now.
-Limits: [docs/ROADMAP.md](docs/ROADMAP.md#live-mode-what-it-does-not-do-yet).
+A vault accepts passkeys from the one web address it was compiled for
+([D12](docs/DECISIONS.md)): `http://localhost:5173` in this repository, and
+`https://use-codicil.vercel.app` in the hosted copy. A vault made at one cannot be checked in to
+from the other. Limits: [docs/ROADMAP.md](docs/ROADMAP.md#live-mode-what-it-does-not-do-yet).
+
+### The hosted app
+
+[use-codicil.vercel.app](https://use-codicil.vercel.app) is this app on free hosting
+([how it is deployed](deploy/README.md)).
+
+| There | Works today? |
+|---|---|
+| Landing page, guided demo with your own Face ID or Touch ID, reader page | Yes. Nothing to install |
+| Live mode (`#/app`) with Lace | Not yet. It needs the proving keys (2.7 GB), which the app's free host cannot hold. They are set up to be built and served from a second free host ([`render.yaml`](render.yaml)), which is not live yet |
+| Live mode with nothing running on your computer | Not yet. Proofs are made by a proof server, which needs a machine with 8 GB of memory or more. No free plan we found offers that. Until one is paid for, a person runs it in Docker ([what that takes](docs/ROADMAP.md#what-funding-would-pay-for)) |
 
 ## How it works
 

@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: Apache-2.0
+# Render Blueprint: the proving keys as a static site (deploy/README.md).
+#
+# The app itself is on Vercel. Vercel's free plan refuses files over 100 MB and
+# nine of the keys are larger (the passkey check-in's is 470 MB), so the keys
+# are built and served here, and the app is built with
+# VITE_ZK_ARTIFACTS=https://<this site>/zk.
+services:
+  - type: web
+    runtime: static
+    name: codicil-keys
+    branch: main
+    buildCommand: ./deploy/keys/build.sh
+    staticPublishPath: deploy/keys/public
+    # The keys change only when the contracts do: deploy by hand.
+    autoDeployTrigger: "off"
+    envVars:
+      # The address the app is served from. The vault's passkey circuits are
+      # compiled for it, so it must match the app's own build.
+      - key: CODICIL_ORIGIN
+        value: https://use-codicil.vercel.app
+      - key: NODE_VERSION
+        value: "22"
+    headers:
+      # The app is on another origin and reads each file's ETag to know whether
+      # the copy it kept is still current.
+      - path: /zk/*
+        name: Access-Control-Allow-Origin
+        value: "*"
+      - path: /zk/*
+        name: Access-Control-Expose-Headers
+        value: ETag, Content-Length

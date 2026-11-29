@@ -146,7 +146,9 @@ hashes `clientDataJSON` with SHA-256, appends that to `authenticatorData`, hashe
 the P-256 signature. Chrome sometimes lengthens `clientDataJSON`, so
 the module accepts both lengths for the origin ([VALIDATION.md](VALIDATION.md) V6). The origin's
 lengths are module parameters (`WebAuthn<134, 243>` for `http://localhost:5173`), which is why a
-hosted deployment needs a recompile for its own origin ([D12](DECISIONS.md)).
+hosted deployment needs a recompile for its own origin ([D12](DECISIONS.md));
+[`tools/set-origin.mjs`](../tools/set-origin.mjs) changes the origin in every place at once, and
+[deploy/README.md](../deploy/README.md) is how the hosted copy is built.
 
 ### The will
 

@@ -4,6 +4,7 @@ import {
   describeProofServer, isLocalProofServer, loadProofServerChoice, PROOF_SERVER_KEY, proofServerUrl,
   resolveProofServer, saveProofServerChoice,
 } from '../src/live/proof-server.js';
+import { vaultArtifactsUrl } from '../src/live/zk-artifacts.js';
 
 const memory = () => {
   const m = new Map<string, string>();
@@ -51,5 +52,13 @@ describe('where proofs are made', () => {
     expect(describeProofServer('https://p.example.org', HOSTED)).toBe('p.example.org');
     expect(isLocalProofServer('http://127.0.0.1:6300')).toBe(true);
     expect(isLocalProofServer(HOSTED)).toBe(false);
+  });
+});
+
+describe('where the proving keys come from', () => {
+  it('is beside the app unless the build names another address', () => {
+    expect(vaultArtifactsUrl('http://localhost:5173', undefined)).toBe('http://localhost:5173/zk/codicil_vault');
+    expect(vaultArtifactsUrl('https://app.example', 'https://keys.example/zk')).toBe('https://keys.example/zk/codicil_vault');
+    expect(vaultArtifactsUrl('https://app.example', 'https://keys.example/zk/')).toBe('https://keys.example/zk/codicil_vault');
   });
 });

@@ -29,8 +29,10 @@ results are written down ([VALIDATION.md](VALIDATION.md), [DECISIONS.md](DECISIO
    do yet is listed [below](#live-mode-what-it-does-not-do-yet).
 4. **Finish proving live mode**: a check-in from a browser with the app's own proof client, a run on
    Preprod, and a first run with the Lace extension by hand, with fixes for whatever they show.
-5. **Hosting.** Recompile the passkey module for the production origin (its lengths are module
-   parameters, [D12](DECISIONS.md)) and deploy the static app.
+5. **Partly done: hosting.** The app is at [use-codicil.vercel.app](https://use-codicil.vercel.app),
+   built from a copy of the vault compiled for that address ([D12](DECISIONS.md),
+   [deploy/README.md](../deploy/README.md)), so the guided demo checks in with a real passkey there.
+   Live mode there is not usable yet: see [the hosted app](#the-hosted-app-what-is-next).
 6. ~~**Heirs create their own keys** on their own devices, and send the owner only a commitment.~~
    Done in live mode ([D22](DECISIONS.md)): heirs and guardians answer an invitation with a reply,
    and the owner seals their letter to them. The guided demo still makes them on the owner's device.
@@ -63,9 +65,11 @@ Stated plainly, so nobody relies on it for more than it is.
   without a network, and not yet with a real proof.
 - **It has not been run on Preprod.** Nothing in it is specific to Preview, but it has not been tried.
 - **Test networks only**, and they can be reset. Tokens have no value.
-- **Localhost only.** The passkey circuits are compiled for `http://localhost:5173`
-  ([D12](DECISIONS.md)). On any other origin the app offers a key stored in the browser, which is
-  weaker than a passkey.
+- **One address for each build.** A vault's passkey circuits are compiled for one web address
+  ([D12](DECISIONS.md)): `http://localhost:5173` in this repository, `https://use-codicil.vercel.app`
+  in the hosted copy. At any other address the app offers a key stored in the browser, which is
+  weaker than a passkey. A vault made at one address cannot be checked in to from another, and
+  moving the hosted app to a new address would strand the passkeys of vaults made at the old one.
 - **A sealed will cannot be changed.** The contract supports changing the will, the guardians and
   the attestor; the demo shows them. Live mode does not offer them yet, and deploys with no release
   fee. Its records hold the will as key fingerprints, so a later will change works the same for
@@ -101,6 +105,48 @@ Stated plainly, so nobody relies on it for more than it is.
   must have made their own keys.
 - **Only the owner's passkey can check in.** The wallet-key check-in the contract supports is not
   offered in live mode.
+
+## The hosted app: what is next
+
+What is hosted today costs nothing: the app on Vercel's free plan. In order:
+
+1. **Serve the proving keys.** Live mode fetches each circuit's keys when it needs them: 2.7 GB,
+   the largest file 470 MB. Vercel's free plan refuses files over 100 MB. The hosted app is already
+   built to fetch them from a second site, and [`render.yaml`](../render.yaml) builds and serves
+   them from Render's free static hosting. It has not been deployed there yet, and whether Render's
+   free plan accepts files this large is untested. If it does not, the keys need paid object
+   storage or the server in item 3.
+2. **Prove live mode by hand at the hosted address**: Lace itself, a real Face ID, a check-in
+   from a browser. None of the three has been done anywhere yet (above).
+3. **A hosted proof server**, so a person needs only Lace and their face. This is the step that
+   costs money: a proof needs a machine with gigabytes of memory, for as long as the service runs.
+   [`deploy/proof-server`](../deploy/proof-server/README.md) is ready and ran a vault's whole life on
+   Preprod from a script. The same machine can serve the keys.
+4. **Make a check-in lighter.** Today the browser downloads a 470 MB key once and sends it to the
+   proof server with every passkey check-in. Two ways to look into: a proof server that keeps the
+   keys itself, so the browser sends only the inputs, and a smaller passkey circuit.
+5. **An address of our own.** Passkeys are tied to the site's address for good, and
+   `vercel.app` belongs to Vercel. A domain Codicil owns should be chosen before real vaults exist.
+6. **Stop trusting the prover.** Whoever runs a hosted proof server can read each proof's private
+   inputs. Proving in the browser, or in an enclave the person can check, would remove that. Until
+   then it stays an opt-in with the warning shown.
+
+## What funding would pay for
+
+Codicil has been built with no budget, on free plans and test networks. These are the things that
+free plans cannot cover, largest effect first. The amounts are our estimates, not quotes.
+
+| Need | What it unlocks | Size |
+|---|---|---|
+| A proving server (16 GB of memory, two proofs at a time) that also serves the keys | Live mode with only Lace and Face ID: nothing to install | Tens of dollars a month for one machine. More machines as use grows: a passkey check-in holds a worker for about 25 seconds |
+| A domain | An address that passkeys can depend on for years | Tens of dollars a year |
+| A security audit of the vault, the seal register and the in-circuit passkey check | Mainnet with real value. Nothing should hold real funds before this | The largest single cost. Circuit audits are usually priced in the tens of thousands of dollars |
+| Lasting storage for sealed files (Arweave, paid per upload) | Sealed files that outlive their owner. The test sandbox in use today deletes them after about three days | Paid per megabyte stored, once |
+| Fees for new users (DUST sponsorship) | A first vault without visiting a faucet or holding tokens | Grows with the number of vaults |
+| Time | Keepers that act for guardians, notices to heirs from the network, unlinkable check-ins, hidden payout amounts, the work in the list above | The rest of this roadmap |
+| Legal review in each market | A statement of how a Codicil release sits beside a will and probate | By country |
+
+How Codicil could pay for itself after that is in [BUSINESS.md](BUSINESS.md#revenue).
 
 ## After that
 

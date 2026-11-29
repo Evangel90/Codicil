@@ -4,6 +4,10 @@ Three ways to evaluate Codicil, from five minutes to a full review. Everything i
 no wallet or test tokens are needed. A fourth, optional, uses the app on a Midnight test network
 with your own wallet.
 
+**No time to install anything?** The guided demo below is also hosted at
+[use-codicil.vercel.app](https://use-codicil.vercel.app/#/demo), with real Face ID or Touch ID.
+The steps are the same; only the address differs. Live mode still needs the local setup.
+
 ## Setup (once)
 
 Requirements: Node 22+, macOS or Linux, and Chrome or Safari for the passkey demo.
@@ -148,7 +152,7 @@ would show. The live code has not been run on Preprod.
 
 The guided demo runs the contract in the browser, not on a network. Live mode (`#/app`) runs it on
 Preview or Preprod; its code has been run end to end on Preview with a wallet from a seed, not yet
-with the Lace extension and not yet with a check-in from a browser, and it works at `http://localhost:5173` only because the passkey circuits are compiled
-for that origin. In live mode a sealed will, its guardians and its recovery options cannot be
+with the Lace extension and not yet with a check-in from a browser, and passkeys in it work at `http://localhost:5173` only, because this repository's passkey circuits are compiled
+for that origin (the hosted copy is compiled for its own). In live mode a sealed will, its guardians and its recovery options cannot be
 changed yet. Payout amounts are public today. All of this is stated in [PRIVACY.md](PRIVACY.md) and
 [ROADMAP.md](ROADMAP.md).

@@ -106,7 +106,10 @@ replayed as an approval.
   clientDataJSON length depends on the site origin (gate V6). The vault imports it with the
   lengths for its deployment origin (`<134, 243>` for `http://localhost:5173`). The SDK holds the
   origin in `sdk/src/config.ts`, and a test fails if the two disagree. **Deploying under a new
-  domain means changing one line and recompiling.**
+  domain means changing one line and recompiling.** (Since 29 Nov 2026
+  [`tools/set-origin.mjs`](../tools/set-origin.mjs) does it: the contract's lengths and the SDK's
+  origin, relying party and lengths together. The hosted app at `https://use-codicil.vercel.app`
+  is built that way, with `<143, 252>`.)
 - `estatePaid` tracks the sum of all claims, and `claim` asserts it never exceeds the snapshot
   (`estate exhausted`). The SDK refuses to build a will over 100%, but the contract does not rely on
   the client for that.

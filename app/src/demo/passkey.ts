@@ -10,6 +10,7 @@ import type { Secp256r1Point } from '@midnight-ntwrk/compact-runtime';
 import {
   clientDataLengths,
   COMPILED_CLIENT_DATA_LENGTHS,
+  DEFAULT_ORIGIN,
   newP256Key,
   p256PointFromBytes,
   signLikePasskey,
@@ -41,7 +42,7 @@ export async function passkeySupport(): Promise<PasskeySupport> {
   if (lengths.short !== COMPILED_CLIENT_DATA_LENGTHS.short) {
     return {
       available: false,
-      reason: `This demo vault was compiled for http://localhost:5173, so Face ID / Touch ID only works there. A demo key is used instead.`,
+      reason: `This demo vault was compiled for ${DEFAULT_ORIGIN}, so Face ID / Touch ID only works there. A demo key is used instead.`,
     };
   }
   if (!window.PublicKeyCredential || !navigator.credentials) {

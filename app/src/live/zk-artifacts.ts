@@ -5,7 +5,7 @@
 // needs that circuit's proving key, verifier key and ZKIR, and Midnight.js
 // sends them along with each request. They are the compiler's output
 // (`contracts/managed/codicil_vault/{keys,zkir,compiler}`), served next to the
-// app at `/zk/codicil_vault/`.
+// app at `/zk/codicil_vault/`, or from another address a build names.
 //
 // The keys are large: 448 MB for a passkey check-in, 108 MB for a claim. So
 // every download reports progress, and finished downloads are kept (in the
@@ -59,6 +59,23 @@ export interface HttpZkConfigOptions {
 }
 
 const TAG_HEADER = 'x-codicil-tag';
+
+/**
+ * Where this build fetches the artifacts from, if not from beside the app
+ * (`VITE_ZK_ARTIFACTS`, e.g. `https://keys.example.com/zk`). A static host that
+ * cannot hold a 470 MB file serves the app from one place and the keys from
+ * another; that other place must allow cross-origin reads (deploy/README.md).
+ */
+export const ZK_ARTIFACTS_SETTING: string | undefined = (() => {
+  const env = (import.meta as { env?: Record<string, string | undefined> }).env;
+  return env?.VITE_ZK_ARTIFACTS?.trim() || undefined;
+})();
+
+/** The vault's artifacts: beside the app at `/zk/codicil_vault`, or under the address this build names. */
+export function vaultArtifactsUrl(pageOrigin: string, setting: string | undefined = ZK_ARTIFACTS_SETTING): string {
+  const base = (setting ?? `${pageOrigin}/zk`).replace(/\/+$/, '');
+  return `${base}/codicil_vault`;
+}
 
 /** Cache Storage, where the browser has it. Kept per origin; survives reloads. */
 export function browserArtifactCache(name = 'codicil-zk-v1'): ArtifactCache | undefined {

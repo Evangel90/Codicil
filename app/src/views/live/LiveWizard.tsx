@@ -10,6 +10,7 @@
 // The quicker way, where this device makes their keys, stays one click away.
 
 import { useEffect, useState } from 'react';
+import { DEFAULT_ORIGIN } from '@codicil/sdk';
 import { FACE_ID, HashChip, Icon, ICONS, Segmented } from '../../components/ui.js';
 import { createDemoPasskey, passkeySupport, type OwnerPasskey } from '../../demo/passkey.js';
 import { createPasskeyWithPrf } from '../../live/prf.js';
@@ -186,7 +187,7 @@ export function LiveWizard({ connection, onCancel }: { connection: Connection; o
                     <>
                       <p className="small muted">
                         A device passkey (Face ID, Touch ID or Windows Hello) is not available here. This version of the vault only
-                        accepts passkeys made at http://localhost:5173, in a browser that supports them. You can still try everything
+                        accepts passkeys made at {DEFAULT_ORIGIN}, in a browser that supports them. You can still try everything
                         with a key that is stored in this browser instead. It is less safe than a passkey: anyone who can read this
                         browser's data, or your backup file, can check in as you. That is acceptable on a test network.
                       </p>

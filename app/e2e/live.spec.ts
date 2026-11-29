@@ -152,6 +152,8 @@ for (const network of (REAL_PREVIEW ? ['preview'] : ['preview', 'preprod']) as (
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
     const Network = network === 'preview' ? 'Preview' : 'Preprod';
+    // Wide enough for the wallet bar's sentence about the network, which gives way to the controls below 1380px.
+    await page.setViewportSize({ width: 1440, height: 900 });
     await withWallet(page, { network });
     await addVirtualPasskey(page);
     await page.goto('/#/app');

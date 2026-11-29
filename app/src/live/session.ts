@@ -16,7 +16,7 @@ import { loadProofServerChoice, resolveProofServer, saveProofServerChoice, type 
 import { browserStorage } from './records.js';
 import { LiveStore, type LiveSnapshot } from './store.js';
 import { TEST_NETWORKS, type WalletAddress, type WalletBalances } from './wallet.js';
-import { browserArtifactCache } from './zk-artifacts.js';
+import { browserArtifactCache, vaultArtifactsUrl } from './zk-artifacts.js';
 
 const LAST_NETWORK_KEY = 'codicil.network';
 /** Balances change as DUST generates and as transactions land. */
@@ -77,7 +77,7 @@ class Session {
         wallet,
         proofServerUri: resolveProofServer(this.state.proofServerChoice, (await wallet.services()).proofServerUri),
         allowedNetworks: TEST_NETWORKS,
-        artifactsUrl: `${window.location.origin}/zk/codicil_vault`,
+        artifactsUrl: vaultArtifactsUrl(window.location.origin),
         artifactCache: browserArtifactCache(),
       });
       this.wallet = wallet;

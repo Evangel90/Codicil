@@ -76,6 +76,33 @@ describe('deployment config', () => {
     expect(clientDataJSONFor(new Uint8Array(32), 'https://codicil.app').length).toBe(132);
     expect(clientDataJSONFor(new Uint8Array(32), 'https://codicil.app', true).length).toBe(241);
   });
+
+  it('tools/set-origin.mjs moves the vault to a hosted address, and back, in every place at once', async () => {
+    // A plain script with no types: imported by address so the type checker leaves it alone.
+    const tool = await import(new URL('../../tools/set-origin.mjs', import.meta.url).href);
+    const vault = readFileSync(VAULT_SOURCE, 'utf8');
+    const config = readFileSync(new URL('../src/config.ts', import.meta.url), 'utf8');
+
+    const hosted = tool.originSettings('https://use-codicil.vercel.app/');
+    expect(hosted).toEqual({ origin: 'https://use-codicil.vercel.app', rpId: 'use-codicil.vercel.app', short: 143, long: 252 });
+    expect({ short: hosted.short, long: hosted.long }).toEqual(clientDataLengths(hosted.origin));
+
+    const movedVault: string = tool.rewrite(vault, tool.vaultEdits(hosted));
+    const movedConfig: string = tool.rewrite(config, tool.configEdits(hosted));
+    expect(movedVault).toContain('import "lib/WebAuthn"<143, 252>;');
+    expect(movedConfig).toContain("export const DEFAULT_ORIGIN = 'https://use-codicil.vercel.app';");
+    expect(movedConfig).toContain("export const DEFAULT_RP_ID = 'use-codicil.vercel.app';");
+    expect(movedConfig).toContain('export const COMPILED_CLIENT_DATA_LENGTHS = { short: 143, long: 252 } as const;');
+
+    // Back to the origin the repository is kept on: the files come out as they are.
+    const here = tool.originSettings(DEFAULT_ORIGIN);
+    expect(tool.rewrite(movedVault, tool.vaultEdits(here))).toBe(vault);
+    expect(tool.rewrite(movedConfig, tool.configEdits(here))).toBe(config);
+
+    expect(() => tool.originSettings('http://codicil.example')).toThrow(/https/);
+    expect(() => tool.originSettings('https://codicil.example/app')).toThrow(/origin only/);
+    expect(() => tool.rewrite('nothing to change', tool.vaultEdits(hosted))).toThrow(/expected one match/);
+  });
 });
 
 describe('passkey (WebAuthn) helpers', () => {
