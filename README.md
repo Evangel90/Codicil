@@ -254,7 +254,7 @@ from the other. Limits: [docs/ROADMAP.md](docs/ROADMAP.md#live-mode-what-it-does
 | There | Works today? |
 |---|---|
 | Landing page, guided demo with your own Face ID or Touch ID, reader page | Yes. Nothing to install |
-| Live mode (`#/app`) with Lace | Not yet. It needs the proving keys (2.7 GB), which the app's free host cannot hold. They are set up to be built and served from a second free host ([`render.yaml`](render.yaml)), which is not live yet |
+| Live mode (`#/app`) with Lace | Not proven yet. The proving keys it needs (2.7 GB) are now served from a second free host, [codicil-keys.onrender.com](https://codicil-keys.onrender.com), built by [`render.yaml`](render.yaml), and a browser on the hosted app can read them. Nobody has yet run live mode there by hand with Lace and a real Face ID. That host's free plan includes 5 GB of traffic a month, and one passkey key is 470 MB: enough for about ten first check-ins a month ([what happens after](docs/ROADMAP.md#the-hosted-app-what-is-next)) |
 | Live mode with nothing running on your computer | Not yet. Proofs are made by a proof server, which needs a machine with 8 GB of memory or more. No free plan we found offers that. Until one is paid for, a person runs it in Docker ([what that takes](docs/ROADMAP.md#what-funding-would-pay-for)) |
 
 ## How it works

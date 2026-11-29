@@ -6,7 +6,7 @@ the app. What gets hosted is the app and the things it calls:
 | Piece | What it is | Where | Cost |
 |---|---|---|---|
 | The app | Static files, 25 MB | Vercel: [use-codicil.vercel.app](https://use-codicil.vercel.app) | Free |
-| The proving keys | Static files, 2.7 GB, the largest 470 MB. Live mode fetches them | Render static site, from [`render.yaml`](../render.yaml). Not deployed yet | Free, if Render accepts files this large (untested) |
+| The proving keys | Static files, 2.7 GB, the largest 470 MB. Live mode fetches them | Render static site, from [`render.yaml`](../render.yaml): [codicil-keys.onrender.com](https://codicil-keys.onrender.com) | Free for the first 5 GB of traffic a month ([below](#the-proving-keys-on-render)) |
 | A proof server | A service that makes each proof. Needs 8 GB of memory or more | Each person's own computer (the default), or [`proof-server/`](proof-server/README.md) on a rented machine | Paid. No free plan we found has the memory |
 
 The landing page, the guided demo and the reader page need only the app. Live mode needs all three.
@@ -47,19 +47,39 @@ vercel deploy --prod
 
 ## The proving keys, on Render
 
+The keys are live at [codicil-keys.onrender.com](https://codicil-keys.onrender.com), from a Render
+Blueprint named `codicil`. To set it up again, or in another account:
+
 1. In Render: **New → Blueprint**, choose this repository. It reads [`render.yaml`](../render.yaml)
    and creates a static site named `codicil-keys`.
 2. Its build runs [`keys/build.sh`](keys/build.sh): it installs the Compact compiler, sets the
-   vault to `CODICIL_ORIGIN`, compiles the vault and the seal register with their keys (about four
-   minutes on a laptop) and publishes them under `/zk/`.
+   vault to `CODICIL_ORIGIN`, compiles the vault and the seal register with their keys and
+   publishes them under `/zk/`. That takes about four minutes on a laptop and fifteen on Render.
 3. If Render gave the site a different address than `codicil-keys.onrender.com`, rebuild the app
    with that address in `VITE_ZK_ARTIFACTS`.
 4. Check it: `curl -I https://codicil-keys.onrender.com/zk/codicil_vault/keys/checkInPasskey.prover`
    should answer 200 with `access-control-allow-origin: *` and a length near 470 MB.
 
-The site redeploys only when asked (`autoDeployTrigger: off`): the keys change only when the
-contracts or the address do. If the build is refused for being rate-limited by GitHub, add a
-`GITHUB_TOKEN` environment variable (any token, no scopes).
+The site redeploys only when asked (`autoDeployTrigger: off`; in Render, **Manual Deploy**): the
+keys change only when the contracts or the address do. The first build was not rate-limited by
+GitHub. If one is, add a `GITHUB_TOKEN` environment variable (any token, no scopes).
+
+What was checked on the live site (29 November 2026): all 22 circuits' prover keys, verifier keys
+and circuit files answer 200 with the cross-origin header; the 470 MB key downloads whole; a
+browser on `https://use-codicil.vercel.app` reads its `ETag` and length; and the files that do not
+depend on the address are byte for byte those of a compile on a laptop.
+
+### What the free plan allows
+
+Render's free plan [includes](https://render.com/docs/outbound-bandwidth) 5 GB of traffic and 500
+build minutes a month, across the whole account.
+
+- A browser downloads a key the first time it needs it and keeps it. A first passkey check-in is
+  470 MB; every key together is 2.7 GB. So 5 GB is about ten first check-ins a month.
+- Past 5 GB, Render stops the account's free sites until the next month. If the account has a
+  payment method, it bills each further GB instead: keep the account without one if this must
+  stay free.
+- Downloading the keys to test them counts too.
 
 ## A hosted proof server
 

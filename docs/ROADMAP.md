@@ -32,7 +32,8 @@ results are written down ([VALIDATION.md](VALIDATION.md), [DECISIONS.md](DECISIO
 5. **Partly done: hosting.** The app is at [use-codicil.vercel.app](https://use-codicil.vercel.app),
    built from a copy of the vault compiled for that address ([D12](DECISIONS.md),
    [deploy/README.md](../deploy/README.md)), so the guided demo checks in with a real passkey there.
-   Live mode there is not usable yet: see [the hosted app](#the-hosted-app-what-is-next).
+   The proving keys are served from a second free site, so live mode there can fetch them. It has
+   not been run there by hand yet: see [the hosted app](#the-hosted-app-what-is-next).
 6. ~~**Heirs create their own keys** on their own devices, and send the owner only a commitment.~~
    Done in live mode ([D22](DECISIONS.md)): heirs and guardians answer an invitation with a reply,
    and the owner seals their letter to them. The guided demo still makes them on the owner's device.
@@ -108,14 +109,22 @@ Stated plainly, so nobody relies on it for more than it is.
 
 ## The hosted app: what is next
 
-What is hosted today costs nothing: the app on Vercel's free plan. In order:
+What is hosted today costs nothing: the app on Vercel's free plan and the proving keys on Render's.
+In order:
 
-1. **Serve the proving keys.** Live mode fetches each circuit's keys when it needs them: 2.7 GB,
-   the largest file 470 MB. Vercel's free plan refuses files over 100 MB. The hosted app is already
-   built to fetch them from a second site, and [`render.yaml`](../render.yaml) builds and serves
-   them from Render's free static hosting. It has not been deployed there yet, and whether Render's
-   free plan accepts files this large is untested. If it does not, the keys need paid object
-   storage or the server in item 3.
+1. ~~**Serve the proving keys.**~~ Done, with a limit. Live mode fetches each circuit's keys when
+   it needs them: 2.7 GB, the largest file 470 MB. Vercel's free plan refuses files over 100 MB, so
+   [`render.yaml`](../render.yaml) builds them on Render's free static hosting and serves them at
+   [codicil-keys.onrender.com](https://codicil-keys.onrender.com). Render accepted every file. The
+   470 MB key downloads whole, a browser on the hosted app reads it across origins, and the files
+   we compared are byte for byte those of a compile on a laptop.
+   **The limit is traffic.** Render's free plan [includes 5 GB a month](https://render.com/docs/outbound-bandwidth).
+   A browser keeps a key after its first download, but a first passkey check-in costs 470 MB, so
+   the free plan covers about ten of them a month. Past that, Render stops the site until the next
+   month, or bills each further GB if the account has a payment method. That is enough to show
+   live mode, not to run it for the public. Before then the keys need a host that does not meter
+   traffic this tightly (object storage with free egress is the first thing to look into), or the
+   server in item 3.
 2. **Prove live mode by hand at the hosted address**: Lace itself, a real Face ID, a check-in
    from a browser. None of the three has been done anywhere yet (above).
 3. **A hosted proof server**, so a person needs only Lace and their face. This is the step that
