@@ -18,7 +18,7 @@ depends on in a throwaway spike ([`codicil-spike/`](../codicil-spike), [VALIDATI
 **Contracts (24 Nov).** The vault: passkey and wallet check-ins, will updates, timeout, hidden k-of-n
 guardians, an attestation trigger, owner veto, release, multi-heir claims with tranches and backup
 heirs, a payout cap and the cross-contract hook. Plus `inheritable_escrow` as an integration example.
-104 simulator tests, each successful call checked against the ZK circuit; property tests found a
+204 simulator tests, each successful call checked against the ZK circuit; property tests found a
 design flaw that is now fixed ([D9](DECISIONS.md)).
 
 **SDK (24 Nov).** Witnesses, will builder, passkey and wallet format conversion, heir letters, and
@@ -31,7 +31,7 @@ an error catalogue with plain-language messages for every contract error.
 - owner, heir, guardian and public views, a Privacy Lens, and a guide to who acts next;
 - check-ins with real Face ID / Touch ID, will changes, printable heir letters with QR codes that
   heirs check on their own device, calendar reminders, and a ⌘K command palette;
-- dark and light themes; works on phones;
+- works on phones;
 - browser tests that use Chrome's real WebAuthn API.
 
 **Docs.** README, [ARCHITECTURE](ARCHITECTURE.md), [PRIVACY](PRIVACY.md),
@@ -42,21 +42,26 @@ an error catalogue with plain-language messages for every contract error.
 **Live mode.** The app at `#/app` runs the vault on Midnight Preview or Preprod through the Lace
 wallet, for real people: the owner's own heirs and guardians, real timers, a staged deployment that
 resumes, invitations for heirs and guardians, backups ([ARCHITECTURE](ARCHITECTURE.md#two-chains-and-the-wallet-boundary)).
-Its store and chain code ran end to end on Preview with a wallet built from a seed.
+It ran end to end on Preview and Preprod from a script, with a wallet built from a seed, and on
+Preview from a browser at the hosted address, check-in included
+([results](../preprod/results/live-browser-preview.md)).
+
+**Hosted.** The app is at [use-codicil.vercel.app](https://use-codicil.vercel.app) on free plans,
+compiled for that address so Face ID works there, with the proving keys on a second free site
+([deploy/README.md](../deploy/README.md)).
 
 **More than a will.** In the guided demo a vault also releases words and a signal: sealed messages
 for one person, delivered by hand or through a new contract, the seal register
 ([`codicil_seals.compact`](../contracts/src/codicil_seals.compact), [D21](DECISIONS.md)); a public
 disclosure anyone can open once the vault has released; and the vault's public status read as a
 canary. The register accepts a piece of a key only after the vault says it has released, with the
-same cross-contract call the savings example uses. It compiles with full proving keys and is not
-deployed to a network. For developers: [BUILD_ON_CODICIL.md](BUILD_ON_CODICIL.md).
+same cross-contract call the savings example uses. It ran on Preview beside a vault
+([results](../preprod/results/v14-preview.md)). For developers: [BUILD_ON_CODICIL.md](BUILD_ON_CODICIL.md).
 
-**Not done yet, stated plainly:** sealed messages, disclosures and the seal register in live mode,
-a run of live mode with the Lace extension itself (our tooling
-cannot click an extension), a check-in from a browser on a network (the first attempt crashed the
-tab; the fix is untested on a network), a run of live mode on Preprod, changing a sealed will in
-live mode,
-hosting, and the deck, video and blog post. Payout amounts are not hidden yet ([PRIVACY.md](PRIVACY.md)).
+**Not done yet, stated plainly:** public disclosures and the canary in live mode, a transaction
+approved in the Lace extension itself on record (by hand it connects and Face ID works; our tooling
+cannot click an extension), a browser run of live mode on Preprod, changing a sealed will in live
+mode, a hosted proof server, and the deck, video and blog post. Payout amounts are not hidden yet
+([PRIVACY.md](PRIVACY.md)).
 
 **What changed since the last Wave:** Codicil started in Wave 3 (first commit 23 Nov 2026), so there is no earlier version to compare against.

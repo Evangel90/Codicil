@@ -50,8 +50,10 @@ results are written down ([VALIDATION.md](VALIDATION.md), [DECISIONS.md](DECISIO
    A file's encrypted body goes to the ar.io test sandbox. The heir's sealed text or pointer and
    each guardian's pieces travel as follow-ups sealed to their keys, like letters. After the
    release a guardian's app hands its pieces over through the register by itself, and the heir's
-   app collects them, fetches and checks the body, and opens it. Tested on the in-memory chain.
-   Still to do: a run on a network; public disclosures and the canary in live mode; taking a
+   app collects them, fetches and checks the body, and opens it. Tested on the in-memory chain,
+   and run on Preview from a script on 28 November 2026
+   ([results](../preprod/results/live-app-preview-sealed.md)).
+   Still to do: public disclosures and the canary in live mode; taking a
    sealed message back; paid, lasting storage instead of the sandbox; owner proof by wallet key.
 
 ## Live mode: what it does not do yet

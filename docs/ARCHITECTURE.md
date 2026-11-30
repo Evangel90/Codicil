@@ -282,8 +282,7 @@ vault ([Sealed messages in live mode](#sealed-messages-in-live-mode)).
 
 ## The app
 
-The app is React + Vite with hand-written CSS tokens (the "Obsidian" design: dark and light themes,
-works on phones).
+The app is React + Vite with hand-written CSS tokens (the "Obsidian" design: dark, works on phones).
 
 - **Landing page** (`#/`): a scrolling page over a WebGL point field that changes shape with each section.
 - **Demo** (`#/demo`): it opens on four stories: leave a will, seal a disclosure, publish a canary,

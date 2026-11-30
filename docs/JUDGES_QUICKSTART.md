@@ -6,7 +6,8 @@ with your own wallet.
 
 **No time to install anything?** The guided demo below is also hosted at
 [use-codicil.vercel.app](https://use-codicil.vercel.app/#/demo), with real Face ID or Touch ID.
-The steps are the same; only the address differs. Live mode still needs the local setup.
+The steps are the same; only the address differs. Live mode is hosted there too
+([section 4](#4-optional-live-mode-on-a-test-network)).
 
 ## Setup (once)
 
@@ -102,6 +103,11 @@ start on), tNIGHT from a faucet ([Preview](https://faucet.preview.midnight.netwo
 [Preprod](https://midnight-tmnight-preprod.nethermind.dev/)) with "Generate tDUST" turned on, and
 Docker with 8 GB of memory.
 
+The shortest way is the hosted app, **https://use-codicil.vercel.app/#/app**: it fetches the proving
+keys itself, so start the proof server (the `docker run` line below) and skip the compile. Chrome
+asks once whether the site may reach apps on your device; the proof server is one, so choose
+Allow. To run it from this repository instead:
+
 ```bash
 npm run compile:full      # after `npm run compile`: proving keys, about 4 minutes, 2.7 GB
 docker run -d --name proof-server -p 127.0.0.1:6300:6300 midnightntwrk/proof-server:9.0.2
@@ -125,14 +131,15 @@ If you would rather not install a wallet, `npm run live:e2e` runs the same store
 network from the command line with the throwaway test wallet of [PREPROD.md](PREPROD.md), and writes
 every transaction hash to `preprod/results/`.
 
-What is and is not proven here ([VALIDATION.md](VALIDATION.md#live-mode-on-a-network-2026-11-26)):
-the app's live store and chain code ran this whole story on Preview with a wallet built from a
-seed. In a real browser, with a stand-in for the extension, the screens created a vault and made a
-deposit on Preview; the first check-in then crashed the tab, and the app's proof client was
-rewritten for it and has not been run on a network since. So **step 4's check-in is the step most
-likely to show a problem**, and the Lace extension itself has not been driven by our tooling: if
-its behaviour differs from the DApp connector's published types, the connect step is where it
-would show. The live code has not been run on Preprod.
+What has been run ([VALIDATION.md](VALIDATION.md#live-mode-at-the-hosted-address-2026-11-29)):
+this whole story ran from a browser at the hosted address on Preview on 29 November 2026, check-in
+included: 13 transactions, every hash in [the results](../preprod/results/live-browser-preview.md). In that
+run the wallet extension was a stand-in answered by a real wallet built from a seed, and Face ID
+was Chrome's virtual authenticator. From a script the same code also ran on Preview and Preprod.
+With the Lace extension itself, checked by hand, the app connects and Face ID works; our tooling
+cannot click the extension, so a transaction approved in Lace is not on record. The first check-in
+downloads a 448 MB key and must land before its own deadline: on a slow connection choose the
+30-minute period, or a rhythm in days.
 
 ## Where to find each rubric item
 
@@ -151,8 +158,10 @@ would show. The live code has not been run on Preprod.
 ## Known limits
 
 The guided demo runs the contract in the browser, not on a network. Live mode (`#/app`) runs it on
-Preview or Preprod; its code has been run end to end on Preview with a wallet from a seed, not yet
-with the Lace extension and not yet with a check-in from a browser, and passkeys in it work at `http://localhost:5173` only, because this repository's passkey circuits are compiled
-for that origin (the hosted copy is compiled for its own). In live mode a sealed will, its guardians and its recovery options cannot be
+Preview or Preprod. It has run end to end from a script on both and from a browser on Preview, with
+a real wallet behind a stand-in for the extension; a transaction approved in the Lace extension
+itself is not on record. Passkeys made in this repository's copy work at `http://localhost:5173`
+only, because its passkey circuits are compiled for that origin (the hosted copy is compiled for
+its own). In live mode a sealed will, its guardians and its recovery options cannot be
 changed yet. Payout amounts are public today. All of this is stated in [PRIVACY.md](PRIVACY.md) and
 [ROADMAP.md](ROADMAP.md).

@@ -23,7 +23,7 @@ Face ID or Touch ID. [What is hosted, and what is not yet](#the-hosted-app).
 | | For whom | How it stays private | Where it runs today |
 |---|---|---|---|
 | **A will** | Heirs, each with a share | The chain holds one fingerprint of the whole will. Not who, how many, or how much | Live app on Preview and Preprod; guided demo |
-| **A sealed message** | One person: a letter, a recovery phrase | Encrypted on your device. The recipient holds half the key; your guardians hold the other half in pieces | Guided demo |
+| **A sealed message** | One person: a letter, a recovery phrase | Encrypted on your device. The recipient holds half the key; your guardians hold the other half in pieces | Live app on Preview; guided demo |
 | **A public disclosure** | Everyone: a reporter's documents | Only a fingerprint is on the chain until the release. A contract refuses every piece of the key before it | Guided demo; the contract has run on Preview |
 | **A signal** | Anyone watching, and other contracts | The vault's status is public by design: checking in, gone silent, released. It says nothing else | Reader page on Preview; guided demo; one-line hook for contracts |
 
@@ -34,7 +34,7 @@ Developers can build on two pieces: the release hook and the seal register.
 
 Wave 3, in progress. Test networks only, and unaudited.
 
-- **Built and tested:** the vault contract, the seal register, the SDK and the web app. 523 tests,
+- **Built and tested:** the vault contract, the seal register, the SDK and the web app. 601 tests,
   every contract call checked against its ZK circuit, plus browser tests that check in through
   Chrome's real WebAuthn.
 - **Run on real networks:** on 26 November 2026 the vault ran end to end on Preprod and Preview:
@@ -50,22 +50,25 @@ Wave 3, in progress. Test networks only, and unaudited.
   This is tested and has real proofs made locally. It is newer than the Preview run, so the
   register on Preview has not made the proof and the reader page says so.
 - **Live mode** (`#/app`): a person creates and uses their own vault on Preview or Preprod through
-  the Lace wallet ([how to try it](#try-it-on-a-test-network)). Its store and chain code ran the
-  whole story on Preview with a wallet built from a seed. Nothing in it depends on one device: what
+  the Lace wallet ([how to try it](#try-it-on-a-test-network)). It has run a vault's whole life on
+  Preview and Preprod from a script, and on Preview from a browser
+  ([what was run](#what-has-been-run)). Nothing in it depends on one device: what
   the browser keeps is encrypted, Face ID or a printed recovery code opens it, the same code
   replaces a lost passkey on the vault, and heirs and guardians make their own keys
   ([D22](docs/DECISIONS.md)). The owner can add a seal register beside the vault and seal words or
   a file (up to 5 MiB, on the ar.io test sandbox, deleted after about three days) for one heir;
-  after the release, guardians' apps hand their pieces over by themselves and the heir's app opens it.
+  after the release, guardians' apps hand their pieces over by themselves and the heir's app opens
+  it. That ran on Preview too, with a sealed message and a PDF
+  ([results](preprod/results/live-app-preview-sealed.md)).
 - **Hosted:** the app is at [use-codicil.vercel.app](https://use-codicil.vercel.app), built from a
   copy of the vault compiled for that address, so passkeys work there. The nine browser tests of
   the guided demo pass against it. Live mode there ran a vault's whole life on Preview from a
-  browser: created, funded, checked in with a passkey, released and claimed ([results](preprod/results/live-browser-preview.md)).
-  [What is hosted](#the-hosted-app).
-- **Not done yet:** the browser run used a stand-in for the wallet extension, answered by a real
-  wallet. With the Lace extension itself, checked by hand, the app connects and Face ID works; a
-  transaction approved in Lace has not been recorded. Sealed messages in live mode are tested on the
-  in-memory chain only. Public disclosures and the canary are created in the guided demo only.
+  browser: created, funded, checked in with a passkey, released and claimed
+  ([results](preprod/results/live-browser-preview.md)). [What is hosted](#the-hosted-app).
+- **Not done yet:** the network runs used a real wallet built from a seed behind a stand-in for the
+  wallet extension. With the Lace extension itself, checked by hand, the app connects and Face ID
+  works; a transaction approved in Lace is not on record yet. Public disclosures and the canary are
+  created in the guided demo only. Live mode cannot yet change a sealed will.
 
 See [What changed this Wave](#what-changed-this-wave). Demo video and deck: *coming*.
 
@@ -191,6 +194,11 @@ the ones you type in, time is real, and every transaction is proven on your mach
 your wallet. It works on Midnight **Preview** or **Preprod**, whichever your wallet is on. Preview is
 the quicker one to start on: a new wallet syncs there in minutes.
 
+The shortest way in is the hosted app,
+[use-codicil.vercel.app/#/app](https://use-codicil.vercel.app/#/app): it needs the first three rows
+below and no compile, because it fetches the proving keys itself. Chrome asks once whether the site
+may reach apps on your device; the proof server is one, so choose Allow.
+
 What you need:
 
 | Thing | Why |
@@ -230,27 +238,22 @@ npm run dev                               # then open http://localhost:5173/#/ap
 8. Let the check-in deadline pass. In the heir's browser: **Start the switch**, wait out the
    challenge window, **Release the will**, then **Claim** to that wallet.
 
-**What has and has not been run** ([docs/VALIDATION.md](docs/VALIDATION.md#live-mode-on-a-network-2026-11-26)):
+<a id="what-has-been-run"></a>
+**What has been run** ([docs/VALIDATION.md](docs/VALIDATION.md#live-mode-at-the-hosted-address-2026-11-29)):
 
-- `npm run live:e2e` drove the app's own live store and live chain through this whole story on
-  **Preview**: 14 transactions, with a wallet built from a seed in place of Lace
-  ([results](preprod/results/live-app-preview.md)).
-- In a real browser, **at the hosted address, on Preview** (29 November 2026): the screens created
-  a vault (eight transactions), made a deposit, **checked in with a passkey in 41 seconds**, and in
-  a second browser an heir opened their invitation, started the switch, released the will and
-  claimed 6 tNIGHT. 13 transactions, every hash in [the results](preprod/results/live-browser-preview.md). The proving
-  keys came from the keys site and the proofs from a proof server on the same computer.
-  What stood in: a stand-in for the wallet extension with the DApp connector's shape, answered by a
-  real wallet built from a seed, and Chrome's virtual authenticator for Face ID. The 448 MB
-  check-in key was put in the browser's cache before the vault was made, because the line that
-  evening was too slow to fetch it inside a ten-minute check-in period
-  ([what that means](docs/ROADMAP.md#live-mode-what-it-does-not-do-yet)).
-- With the **Lace extension** itself, by hand at the hosted address: Lace connects and Face ID
-  works. Our tooling cannot click the extension, so a transaction approved in Lace is not on
-  record; the part of the adapter that asks Lace to balance and submit is written from the DApp
-  connector's published types and is the same code the stand-in exercised.
-- On **Preprod**, `npm run live:e2e` ran the same story from a script
-  ([results](preprod/results/live-app-preprod.md)). The browser run has been made on Preview only.
+- **From a browser, at the hosted address, on Preview** (29 November 2026): the screens created a
+  vault (eight transactions), made a deposit and **checked in with a passkey in 41 seconds**; in a
+  second browser an heir opened their invitation, started the switch, released the will and
+  claimed 6 tNIGHT. 13 transactions, every hash in [the results](preprod/results/live-browser-preview.md).
+  The proving keys came from the keys site and the proofs from a proof server on the same
+  computer. The wallet extension was a stand-in answered by a real wallet, Face ID was Chrome's
+  virtual authenticator, and the 448 MB check-in key was in the browser's cache beforehand.
+- **From a script** (`npm run live:e2e`), the app's own live store and chain ran the same story on
+  Preview ([14 transactions](preprod/results/live-app-preview.md)) and on Preprod
+  ([results](preprod/results/live-app-preprod.md)), and a sealed message and file for an heir on
+  Preview ([results](preprod/results/live-app-preview-sealed.md)).
+- **With the Lace extension itself**, by hand at the hosted address: it connects and Face ID works.
+  A transaction approved in Lace is not on record yet.
 
 A vault accepts passkeys from the one web address it was compiled for
 ([D12](docs/DECISIONS.md)): `http://localhost:5173` in this repository, and
@@ -265,7 +268,7 @@ from the other. Limits: [docs/ROADMAP.md](docs/ROADMAP.md#live-mode-what-it-does
 | There | Works today? |
 |---|---|
 | Landing page, guided demo with your own Face ID or Touch ID, reader page | Yes. Nothing to install |
-| Live mode (`#/app`) with Lace | Yes, with a proof server running on your computer. A vault's whole life ran there on Preview from a browser, with a stand-in for the wallet extension ([results](preprod/results/live-browser-preview.md)); with Lace itself, checked by hand, it connects and Face ID works. Chrome asks once whether the site may reach apps on your device: the proof server is one, so choose Allow. The proving keys (2.7 GB) come from a second free host, [codicil-keys.onrender.com](https://codicil-keys.onrender.com), built by [`render.yaml`](render.yaml). Its free plan includes 5 GB of traffic a month, and one passkey key is 470 MB: about ten first check-ins a month ([what happens after](docs/ROADMAP.md#the-hosted-app-what-is-next)) |
+| Live mode (`#/app`) with Lace | Yes, with a proof server running on your computer. A vault's whole life ran there on Preview ([results](preprod/results/live-browser-preview.md)). The proving keys come from a second free host whose plan covers about ten first check-ins a month ([limits](docs/ROADMAP.md#the-hosted-app-what-is-next)) |
 | Live mode with nothing running on your computer | Not yet. Proofs are made by a proof server, which needs a machine with 8 GB of memory or more. No free plan we found offers that. Until one is paid for, a person runs it in Docker ([what that takes](docs/ROADMAP.md#what-funding-would-pay-for)) |
 
 ## How it works
@@ -332,6 +335,9 @@ Repository layout:
 | [`contracts/src/codicil_seals.compact`](contracts/src/codicil_seals.compact) | The seal register: hands over the pieces of a sealed message's key only after the vault has released |
 | [`contracts/test/`](contracts/test) | Simulator, property and cross-contract tests |
 | [`sdk/src/`](sdk/src) | Witnesses, will builder, passkey/wallet conversion, error catalogue |
+| [`app/`](app) | The web app: landing page, guided demo, reader page and live mode, with its unit and browser tests |
+| [`preprod/`](preprod) | Scripts that run the vault on Preview and Preprod, and [their results](preprod/results) |
+| [`deploy/`](deploy/README.md) | How the app, the proving keys and a proof server are hosted |
 | [`codicil-spike/`](codicil-spike) | Phase 0 validation spike (gates V1–V15) |
 | [`tools/webauthn-capture/`](tools/webauthn-capture) | Page used to capture real passkey and wallet signatures |
 | [`docs/`](docs) | [Architecture](docs/ARCHITECTURE.md), [privacy](docs/PRIVACY.md), [threat model](docs/THREAT_MODEL.md), [testing](docs/TESTING.md), [validation](docs/VALIDATION.md), [decisions](docs/DECISIONS.md), [errors](docs/ERRORS.md), [roadmap](docs/ROADMAP.md), [business](docs/BUSINESS.md), [progress by Wave](docs/WAVES.md), [building on Codicil](docs/BUILD_ON_CODICIL.md) |
@@ -418,7 +424,6 @@ Highlights:
 - The first real deployment was refused: the 16-circuit vault is too big for one block. It now
   **deploys in stages**, nine circuits first and seven added after
   ([D19](docs/DECISIONS.md)).
-
 - Real **Touch ID** signatures verify in-circuit. Chrome randomly lengthens the signed browser
   data (in 2 of 5 captures), so the verifier accepts both forms.
 - Real **Cardano wallet** `signData` signatures verify in-circuit (119-byte COSE structure).
@@ -430,25 +435,26 @@ Design decisions: [docs/DECISIONS.md](docs/DECISIONS.md). Error catalogue: [docs
 
 ## Roadmap
 
-1. Live mode in the app is built, and its code has run end to end on Preview with a wallet from a
-   seed ([how to try it](#try-it-on-a-test-network)). Next: a check-in from a browser and a run on
-   Preprod, a first run with the Lace extension itself, will and guardian changes in live mode, and giving up the contract's maintenance key
-   after deployment ([D19](docs/DECISIONS.md)).
-2. In the app: writing a will from scratch, and heirs creating their own keys on their own devices.
-3. A recovery that can outlast a deadline, and owner-signed rotation of a single lost key
+1. Put a transaction approved in the Lace extension on record, and run live mode from a browser on
+   Preprod. Fetch the check-in key before the signature is asked for, so a slow connection cannot
+   miss a deadline.
+2. A hosted proof server, so a person needs only Lace and their face
+   ([what funding would pay for](docs/ROADMAP.md#what-funding-would-pay-for)).
+3. In live mode: changing a sealed will and its guardians, and giving up the contract's maintenance
+   key after deployment ([D19](docs/DECISIONS.md)).
+4. A recovery that can outlast a deadline, and owner-signed rotation of a single lost key
    ([D18](docs/DECISIONS.md)).
-4. Public disclosures and the canary in live mode, and a first run of live sealed messages on a
-   network. Sealed messages for one heir and the seal register are built in live mode
-   ([D20, D21, D22](docs/DECISIONS.md)).
-5. Stretch: unlinkable check-ins, sealed files on lasting storage (they run in the guided demo), and executor disclosures for
-   courts and tax authorities.
+5. Public disclosures and the canary in live mode, and sealed files on lasting storage in place of
+   the test sandbox ([D20, D21, D22](docs/DECISIONS.md)).
+6. Stretch: unlinkable check-ins, hidden payout amounts, and executor disclosures for courts and
+   tax authorities.
 
 Milestones and status: [docs/ROADMAP.md](docs/ROADMAP.md). Customers, go-to-market and revenue:
 [docs/BUSINESS.md](docs/BUSINESS.md).
 
 ## What changed this Wave
 
-- Phase 0: 15 validation gates, 14 passing, with real passkey and wallet captures.
+- Phase 0: 15 validation gates, all passing, with real passkey and wallet captures.
 - Vault contract: passkey and wallet check-ins, will updates, timeout, hidden k-of-n guardians, an
   attestation trigger, veto, release, multi-heir claims with tranches and backup heirs, a payout cap,
   and the cross-contract hook.
@@ -459,18 +465,21 @@ Milestones and status: [docs/ROADMAP.md](docs/ROADMAP.md). Customers, go-to-mark
   contract that pays out through the cross-contract hook, an optional grace period, changing
   guardians and the attestor after setup, an optional recovery key with a warning the owner cannot
   miss, a notice to heirs when the will changes, and a privacy
-  lens, in the Obsidian design, with a landing page whose 3D point field changes shape as you scroll. Dark and light themes,
-  works on phones.
+  lens, in the Obsidian design, with a landing page whose 3D point field changes shape as you scroll.
+  Works on phones.
 - Live mode (`#/app`): the same vault on Midnight Preview or Preprod through the Lace wallet, with
   the owner's own heirs and guardians, real time, a deployment in eight resumable transactions,
-  invitations that let an heir claim and a guardian vote from their own browser, passphrase-locked
-  backups, and a plain message for everything that can go wrong. Its store and chain code ran end
-  to end on Preview with a wallet from a seed (`npm run live:e2e`).
+  invitations that let an heir claim and a guardian vote from their own browser, records and
+  backups that Face ID or a printed recovery code opens, sealed messages and files for an heir, and
+  a plain message for everything that can go wrong. It ran end to end on Preview and Preprod from a
+  script, and on Preview from a browser.
+- Hosted on free plans: the app at [use-codicil.vercel.app](https://use-codicil.vercel.app) and the
+  proving keys on a second site, with a vault's whole life run there on Preview.
 - More than a will, in the guided demo: sealed messages for one person, delivered by hand or through
   a new contract, the seal register (`codicil_seals`), which accepts a piece of a key only after
   the vault has released; a public disclosure anyone can open after the release; and the vault's
   public status read as a canary. The demo opens on four stories.
-- 523 tests with ZK constraint checks, including property tests, plus browser end-to-end tests.
+- 601 tests with ZK constraint checks, including property tests, plus browser end-to-end tests.
   CI on every push.
 - Docs: architecture, privacy (every field and transaction), a threat model mapping each threat to
   the test that covers it, testing, roadmap, business and a judges' quickstart. Details: [docs/WAVES.md](docs/WAVES.md).
