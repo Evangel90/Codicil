@@ -9,17 +9,17 @@ it, and the bugs the tests caught.
 ```bash
 npm ci
 npm run compile      # Compact → JS + ZK circuits (--skip-zk: no proving keys, seconds)
-npm test             # contracts, SDK, app and the network script's offline tests: about 15 seconds
+npm test             # contracts, SDK, app and the network script's offline tests: under a minute
 npm run e2e          # builds the app and runs Playwright in Chrome
 ```
 
 | Level | Command | Count | Time |
 |---|---|---|---|
 | Contract simulator + ZK constraint checks | `npm test -w @codicil/contracts` | 204 | ~6 s |
-| SDK | `npm test -w @codicil/sdk` | 51 | ~1 s |
-| App logic (the demo store, the live store and helpers) | `npm test -w @codicil/app` | 166 | ~40 s |
+| SDK | `npm test -w @codicil/sdk` | 66 (one more with a local wallet capture) | ~1 s |
+| App logic (the demo store, the live store and helpers) | `npm test -w @codicil/app` | 228 | ~40 s |
 | Network script, offline parts | `npm test -w @codicil/preprod` | 100 (two more when the proving keys are present) | ~3 s |
-| Browser end-to-end | `npm run e2e` | 16 (one more, on a network, is opt-in) | ~2 min |
+| Browser end-to-end | `npm run e2e` | 17 (two more need the proving keys; one more, on a network, is opt-in) | ~2 min |
 | Live mode on a real network | `npm run live:e2e` | 14 transactions | ~13 min |
 | Full compile with proving keys | `npm run compile:full` | 16 circuits | several minutes |
 

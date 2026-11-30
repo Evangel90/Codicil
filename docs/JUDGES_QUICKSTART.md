@@ -34,7 +34,7 @@ found, add `~/.local/bin` to your `PATH`.
 npm test
 ```
 
-Expected on a fresh checkout: four suites, **204 + 50 + 166 + 100 = 520 passed and 3 skipped**, in
+Expected on a fresh checkout: four suites, **204 + 66 + 228 + 100 = 598 passed and 3 skipped**, in
 about a minute. The skipped ones need files a fresh checkout does not have: one SDK test needs a
 local wallet capture, and two network-script tests need the proving keys from the full compile. The contract suite
 checks every successful call against the compiled ZK circuit, so these are calls a proof can be made
@@ -47,7 +47,7 @@ npm run dev
 ```
 
 Open **http://localhost:5173** exactly (passkeys are bound to the site they were made on, and the
-vault is compiled for this address). Click **Try the guided demo**. The demo opens on four stories.
+vault is compiled for this address). Click **Watch the guided demo**. The demo opens on four stories.
 **Leave a will** is the full walk-through below. The other three start with a vault already made.
 
 The demo runs the real compiled vault, and two contracts that call it, in your browser on a
