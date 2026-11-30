@@ -58,10 +58,13 @@ canary. The register accepts a piece of a key only after the vault says it has r
 same cross-contract call the savings example uses. It ran on Preview beside a vault
 ([results](../preprod/results/v14-preview.md)). For developers: [BUILD_ON_CODICIL.md](BUILD_ON_CODICIL.md).
 
+**Pitch.** A [demo video](https://youtu.be/qpK3J0i2vMg) and a
+[six-slide deck](https://docs.google.com/presentation/d/1VR4xK4RZh-iUJ0ZJxwkAUZDbdZQVyDT6Rm4A4cc3_ig/edit?usp=sharing).
+
 **Not done yet, stated plainly:** public disclosures and the canary in live mode, a transaction
 approved in the Lace extension itself on record (by hand it connects and Face ID works; our tooling
 cannot click an extension), a browser run of live mode on Preprod, changing a sealed will in live
-mode, a hosted proof server, and the deck, video and blog post. Payout amounts are not hidden yet
+mode, a hosted proof server, and the blog post. Payout amounts are not hidden yet
 ([PRIVACY.md](PRIVACY.md)).
 
 **What changed since the last Wave:** Codicil started in Wave 3 (first commit 23 Nov 2026), so there is no earlier version to compare against.
