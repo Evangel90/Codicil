@@ -75,3 +75,9 @@ Thumbs.db
 *.swp
 *.tmp
 *.tmp.*
+
+# Rendered video and audio: linked from the README, never committed
+*.mp4
+*.mov
+*.webm
+*.wav
