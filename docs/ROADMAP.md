@@ -13,7 +13,7 @@ results are written down ([VALIDATION.md](VALIDATION.md), [DECISIONS.md](DECISIO
 | 3 | Hidden k-of-n guardians, veto, attestation trigger | Tests; threat model | ✅ 12 circuits full-compiled; [THREAT_MODEL.md](THREAT_MODEL.md) |
 | 4 | Web app with an end-to-end demo | Full lifecycle in the UI; browser tests | ✅ In-browser demo of the real contract. 🟡 Live mode (`#/app`): built, run end to end on Preview from a script and, at the hosted address, from a browser with a stand-in for the wallet extension; with Lace itself, by hand, it connects and Face ID works; a transaction approved in Lace is not on record |
 | 5 | Cross-contract `isReleased` hook and the inheritable escrow | Multi-contract test; a Preprod transaction | ✅ Simulator, and a Preprod transaction with two proofs ([VALIDATION.md](VALIDATION.md) V14) |
-| 6 | Docs, pitch, blog post | README and docs complete; deck and video | 🟡 Docs, [deck](https://docs.google.com/presentation/d/1VR4xK4RZh-iUJ0ZJxwkAUZDbdZQVyDT6Rm4A4cc3_ig/edit?usp=sharing) and [video](https://youtu.be/qpK3J0i2vMg) done; blog in progress |
+| 6 | Docs, pitch, blog post | README and docs complete; deck and video | 🟡 Docs, [deck](https://docs.google.com/presentation/d/1VR4xK4RZh-iUJ0ZJxwkAUZDbdZQVyDT6Rm4A4cc3_ig/edit?usp=sharing) and [video](https://youtu.be/MmpgylKrXhs) done; blog in progress |
 | 7 | Stretch (below) | Each with tests and docs | ⚪ |
 
 ## Next

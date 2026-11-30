@@ -58,7 +58,7 @@ canary. The register accepts a piece of a key only after the vault says it has r
 same cross-contract call the savings example uses. It ran on Preview beside a vault
 ([results](../preprod/results/v14-preview.md)). For developers: [BUILD_ON_CODICIL.md](BUILD_ON_CODICIL.md).
 
-**Pitch.** A [demo video](https://youtu.be/qpK3J0i2vMg) and a
+**Pitch.** A [demo video](https://youtu.be/MmpgylKrXhs) and a
 [six-slide deck](https://docs.google.com/presentation/d/1VR4xK4RZh-iUJ0ZJxwkAUZDbdZQVyDT6Rm4A4cc3_ig/edit?usp=sharing).
 
 **Not done yet, stated plainly:** public disclosures and the canary in live mode, a transaction

@@ -9,7 +9,7 @@ with your own wallet.
 The steps are the same; only the address differs. Live mode is hosted there too
 ([section 4](#4-optional-live-mode-on-a-test-network)).
 
-**Two minutes only?** Watch the [demo video](https://youtu.be/qpK3J0i2vMg), or read the
+**Two minutes only?** Watch the [demo video](https://youtu.be/MmpgylKrXhs), or read the
 [six-slide deck](https://docs.google.com/presentation/d/1VR4xK4RZh-iUJ0ZJxwkAUZDbdZQVyDT6Rm4A4cc3_ig/edit?usp=sharing).
 
 ## Setup (once)

@@ -18,7 +18,7 @@ data behind it. You prove you are still here with **Face ID or Touch ID** (a pas
 The guided demo there runs the real vault contract in your browser and checks in with your own
 Face ID or Touch ID. [What is hosted, and what is not yet](#the-hosted-app).
 
-**Watch the two-minute demo: [youtu.be/qpK3J0i2vMg](https://youtu.be/qpK3J0i2vMg).** The pitch deck is
+**Watch the two-minute demo: [youtu.be/MmpgylKrXhs](https://youtu.be/MmpgylKrXhs).** The pitch deck is
 [six slides](https://docs.google.com/presentation/d/1VR4xK4RZh-iUJ0ZJxwkAUZDbdZQVyDT6Rm4A4cc3_ig/edit?usp=sharing).
 
 ## What a vault can release
@@ -73,7 +73,7 @@ Wave 3, in progress. Test networks only, and unaudited.
   works; a transaction approved in Lace is not on record yet. Public disclosures and the canary are
   created in the guided demo only. Live mode cannot yet change a sealed will.
 
-See [What changed this Wave](#what-changed-this-wave). [Demo video](https://youtu.be/qpK3J0i2vMg) and
+See [What changed this Wave](#what-changed-this-wave). [Demo video](https://youtu.be/MmpgylKrXhs) and
 [pitch deck](https://docs.google.com/presentation/d/1VR4xK4RZh-iUJ0ZJxwkAUZDbdZQVyDT6Rm4A4cc3_ig/edit?usp=sharing).
 
 ## Judge quickstart
@@ -487,7 +487,7 @@ Milestones and status: [docs/ROADMAP.md](docs/ROADMAP.md). Customers, go-to-mark
   CI on every push.
 - Docs: architecture, privacy (every field and transaction), a threat model mapping each threat to
   the test that covers it, testing, roadmap, business and a judges' quickstart.
-- Pitch: a [demo video](https://youtu.be/qpK3J0i2vMg) and a [six-slide deck](https://docs.google.com/presentation/d/1VR4xK4RZh-iUJ0ZJxwkAUZDbdZQVyDT6Rm4A4cc3_ig/edit?usp=sharing). Details: [docs/WAVES.md](docs/WAVES.md).
+- Pitch: a [demo video](https://youtu.be/MmpgylKrXhs) and a [six-slide deck](https://docs.google.com/presentation/d/1VR4xK4RZh-iUJ0ZJxwkAUZDbdZQVyDT6Rm4A4cc3_ig/edit?usp=sharing). Details: [docs/WAVES.md](docs/WAVES.md).
 
 ## License and attribution
 
