@@ -169,10 +169,24 @@ function ss(a: number, b: number, x: number) {
 const clamp = (x: number) => Math.min(1, Math.max(0, x));
 
 
+/** On a phone the field rests under the hero text at this height and size, in clip space. */
+const REST_Y = -0.86, REST_SCALE = 0.27;
+
+/**
+ * Where the field rests on a phone: under the hero text, however tall that text is. The text's
+ * height depends on the screen's width and the field's size on its height, so on a small phone a
+ * fixed place put the field over the last line.
+ */
+function restBelow(text: Element | null): number {
+  if (!text) return REST_Y;
+  const bottom = 1 - (2 * (text.getBoundingClientRect().bottom + 28)) / window.innerHeight;
+  return Math.min(REST_Y, bottom - REST_SCALE);
+}
+
 /** Camera keyframes: [t, x offset, y offset, scale]. The field sits to the right of the text, and spreads out behind the ledger. */
-function view(t: number, narrow: boolean): number[] {
+function view(t: number, narrow: boolean, rest = REST_Y): number[] {
   const K = narrow
-    ? [[0, 0, -0.86, 0.27], [0.8, 0, 0, 0.62], [4.2, 0, 0, 0.62], [5, 0, 0, 0.7], [7.2, 0, 0, 0.7], [8, 0, 0, 0.6]]
+    ? [[0, 0, rest, REST_SCALE], [0.8, 0, 0, 0.62], [4.2, 0, 0, 0.62], [5, 0, 0, 0.7], [7.2, 0, 0, 0.7], [8, 0, 0, 0.6]]
     : [[0, 0.42, 0.02, 0.72], [0.6, 0.44, 0, 0.64], [4.2, 0.44, 0, 0.64], [5, 0, -0.02, 0.98], [7.2, 0, -0.02, 0.98], [8, 0.54, 0, 0.52]];
   let i = 0;
   while (i < K.length - 2 && t > K[i + 1][0]) i++;
@@ -403,6 +417,7 @@ export function Landing() {
     window.addEventListener('resize', measure);
 
     const anchors = Array.from(document.querySelectorAll<HTMLElement>('.lx [data-t]'));
+    const heroText = document.querySelector('.lx-hero-text');
     const mouse = { x: 0, y: 0, tx: 0, ty: 0 };
     const onMove = (e: globalThis.PointerEvent) => {
       mouse.tx = (e.clientX / window.innerWidth) * 2 - 1;
@@ -428,7 +443,7 @@ export function Landing() {
         const away = ss(0.1, 0.9, cur) * (1 - ss(5.0, 5.5, cur)) + ss(7.2, 8, cur);
         field.draw({
           t: cur, time: reduce ? 3 : time, intro, narrow, dpr,
-          mouse: [mouse.x, mouse.y], view: view(cur, narrow),
+          mouse: [mouse.x, mouse.y], view: view(cur, narrow, narrow ? restBelow(heroText) : REST_Y),
           dim: narrow ? 1 - 0.7 * ss(0.15, 0.7, cur) : 1 - 0.55 * Math.min(1, away),
         });
       }
